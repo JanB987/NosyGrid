@@ -149,7 +149,7 @@ Formula and computed file properties are read-only. Structural changes, such as 
 - The test suite covers editing, selection, clipboard, links, row/group moves, cancellation, persistence, colors, summaries and browser layouts.
 - A tag matching `manifest.json` (for example, `0.26.1`, without `v`) triggers the release workflow.
 
-See [detailed usage notes](docs/usage.md), [release notes](docs/releases/0.32.0.md) and [Obsidian's plugin submission guide](https://docs.obsidian.md/Plugins/Releasing/Submit%20your%20plugin).
+See [detailed usage notes](docs/usage.md), [release notes](docs/releases/0.32.1.md) and [Obsidian's plugin submission guide](https://docs.obsidian.md/Plugins/Releasing/Submit%20your%20plugin).
 
 ## Feedback and license
 
