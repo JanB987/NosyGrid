@@ -1,16 +1,15 @@
-import type {Value} from 'obsidian';
 import type {RowGroup} from './grouping';
-import type {GroupBinding} from './group-move';
+import type {GroupBinding} from './grouping';
 
 export const RETAINED_GROUPS_KEY='manualKnownGroups';
 export interface DisplayGroup<T> extends RowGroup<T> {
-  children:DisplayGroup<T>[];bindings:GroupBinding[];nativeId?:string;unknownNative?:boolean;nativeValue?:Value;
+  children:DisplayGroup<T>[];bindings:GroupBinding[];nativeId?:string;unknownNative?:boolean;renderLabel?:(el:HTMLElement)=>void;
 }
 interface RememberedGroup {key:string;parent?:string;label:string;property?:RowGroup<unknown>['property'];bindings:GroupBinding[];nativeId?:string}
 interface GroupMemory {signature:string;groups:RememberedGroup[]}
 
 /** Remember previously seen group paths even after their last note changes or disappears. */
-export function retainGroups<T>(live:DisplayGroup<T>[],saved:unknown,signature:string,find:(bindings:GroupBinding[])=>GroupBinding[]|undefined,identity?:(group:DisplayGroup<T>)=>string|undefined,rowKey?:(row:T)=>string) {
+export function retainGroups<T>(live:DisplayGroup<T>[],saved:unknown,signature:string,find:(bindings:GroupBinding[])=>GroupBinding[]|undefined,identity?:(group:DisplayGroup<T>)=>string|undefined,rowKey?:(row:T)=>string,validProperty:(id:string)=>boolean=id=>id.length>0) {
   const memory=saved as GroupMemory|undefined;
   const previous=memory?.signature===signature&&Array.isArray(memory.groups)?memory.groups.filter(record=>record&&typeof record.key==='string'&&typeof record.label==='string'&&(record.parent===undefined||typeof record.parent==='string')&&record.parent!==record.key):[];
   const nodes=new Map<string,DisplayGroup<T>>(),records=new Map<string,RememberedGroup>();
@@ -25,7 +24,7 @@ export function retainGroups<T>(live:DisplayGroup<T>[],saved:unknown,signature:s
   const liveKeys=new Set(nodes.keys());
   for(const record of previous) {
     if(!record||typeof record.key!=='string'||typeof record.label!=='string'||nodes.has(record.key)||!Array.isArray(record.bindings)||!record.bindings.length)continue;
-    if(!record.bindings.every(binding=>binding&&typeof binding.property==='string'&&/^(note|file|formula)\..+/.test(binding.property)&&typeof binding.sourcePath==='string'&&typeof binding.value?.exists==='boolean'))continue;
+    if(!record.bindings.every(binding=>binding&&typeof binding.property==='string'&&validProperty(binding.property)&&typeof binding.sourcePath==='string'&&typeof binding.value?.exists==='boolean'))continue;
     const bindings=find(record.bindings)??record.bindings;
     nodes.set(record.key,{key:record.key,label:record.label,property:record.property,rows:[],children:[],bindings,nativeId:record.nativeId});
     records.set(record.key,{...record,bindings:bindings.map(({property,value,sourcePath})=>({property,value,sourcePath}))});

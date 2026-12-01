@@ -1,3 +1,5 @@
+export class View {}
+export class MarkdownView extends View {constructor(file){super();this.file=file;}}
 export class Plugin { app=globalThis.testApp; registerBasesView(){return true;} addCommand(){} }
 export class BasesView {
   cleanups=[];

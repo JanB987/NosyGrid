@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {JSDOM} from 'jsdom';
 import {pathToFileURL} from 'node:url';
-await build({entryPoints:['src/property-paste.ts'],bundle:true,platform:'node',format:'esm',outfile:'test-build/property-paste.mjs'});
+await build({entryPoints:['src/adapters/bases/property-paste.ts'],bundle:true,platform:'node',format:'esm',outfile:'test-build/property-paste.mjs'});
 const {PropertyPaste,nativeListTarget}=await import(pathToFileURL(`${process.cwd()}/test-build/property-paste.mjs`));
 const links='[[North/Shared.md]]\n[[South/Shared.md]]\n[[South/Review (draft).md]]';
 function fixture(type='text') {

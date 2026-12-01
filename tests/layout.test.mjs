@@ -11,7 +11,7 @@ for(const candidate of candidates) {try {await access(candidate);executablePath=
 
 test('real browser: stable cell dimensions and autocomplete mouse/keyboard focus', {skip:!executablePath}, async()=>{
   await mkdir('test-build',{recursive:true});
-  await build({entryPoints:['src/cell-editor.ts'],bundle:true,platform:'browser',format:'iife',globalName:'EditorModule',outfile:'test-build/editor-browser.js',alias:{obsidian:path.resolve('tests/obsidian-mock.mjs')}});
+  await build({stdin:{contents:"export {CellEditor} from './src/cell-editor'; export {editorAssist} from './src/adapters/bases/editor-assist';",resolveDir:process.cwd()},bundle:true,platform:'browser',format:'iife',globalName:'EditorModule',outfile:'test-build/editor-browser.js',alias:{obsidian:path.resolve('tests/obsidian-mock.mjs')}});
   const browser=await chromium.launch({executablePath,headless:true});
   try {
     const page=await browser.newPage({viewport:{width:1100,height:800}});
@@ -62,7 +62,7 @@ test('real browser: stable cell dimensions and autocomplete mouse/keyboard focus
         const files=[{path:'Target 1.md',basename:'Target 1'},{path:'Target 2.md',basename:'Target 2'}];
         window.opened=[];
         const app={vault:{getFiles:()=>files},metadataCache:{getFileCache:()=>({}),fileToLinktext:file=>file.basename},workspace:{openLinkText:async(...args)=>{window.opened.push(args);}}};
-        window.editor=new EditorModule.CellEditor({app,cell,snapshot:{path:'Source.md',property:'note.links',value:type==='list'?['First [[Target 1]] then']:'First [[Target 1]] then',exists:true},type,save:async next=>{window.saved=next;},close:()=>{cell.textContent='Closed';cell.classList.remove('is-editing');}});
+        window.editor=new EditorModule.CellEditor({assist:EditorModule.editorAssist(app,"Source.md"),cell,snapshot:{path:'Source.md',property:'note.links',value:type==='list'?['First [[Target 1]] then']:'First [[Target 1]] then',exists:true},type,save:async next=>{window.saved=next;},close:()=>{cell.textContent='Closed';cell.classList.remove('is-editing');}});
         window.editor.focus();return window.dimensions();
       },type);
       await page.locator('.manual-order-editor-input').fill('[[Target 2]]');

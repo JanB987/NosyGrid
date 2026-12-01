@@ -1,5 +1,5 @@
 import {LinkValue,Keymap,Menu,type App} from 'obsidian';
-import {splitWikilinks} from './link-syntax';
+import {splitWikilinks} from '../../link-syntax';
 import {makeLinkDraggable} from './link-drag';
 
 /** Use Bases' native link value renderer for each link, without rendering arbitrary Markdown. */

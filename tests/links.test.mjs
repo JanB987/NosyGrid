@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {pathToFileURL} from 'node:url';
 await build({entryPoints:['src/link-syntax.ts'],outfile:'test-build/link-syntax.mjs',format:'esm'});
-await build({entryPoints:['src/link-suggest.ts'],outfile:'test-build/link-suggest.mjs',bundle:true,platform:'node',format:'esm',external:['yaml'],alias:{obsidian:`${process.cwd()}/tests/obsidian-mock.mjs`}});
+await build({entryPoints:['src/adapters/bases/link-suggest.ts'],outfile:'test-build/link-suggest.mjs',bundle:true,platform:'node',format:'esm',external:['yaml'],alias:{obsidian:`${process.cwd()}/tests/obsidian-mock.mjs`}});
 const {activeWikilink,replaceWikilink,splitWikilinks,wikilinkAt}=await import(pathToFileURL(`${process.cwd()}/test-build/link-syntax.mjs`));
 const {findLinkSuggestions}=await import(pathToFileURL(`${process.cwd()}/test-build/link-suggest.mjs`));
 

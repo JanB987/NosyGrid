@@ -1,6 +1,6 @@
 import {prepareFuzzySearch, parseLinktext, type App, type TFile} from 'obsidian';
-import {fileProperties} from './validation';
-import {activeWikilink,replaceWikilink} from './link-syntax';
+import {fileProperties} from './file-properties';
+import {activeWikilink,replaceWikilink} from '../../link-syntax';
 
 export interface LinkSuggestion { label:string; detail:string; target:string; alias?:string }
 

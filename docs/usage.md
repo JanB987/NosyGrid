@@ -2,7 +2,21 @@
 
 See the [README](../README.md) for installation, screenshots and a quick start.
 
-## Ordering and writes
+## File sequence ordering
+
+Choose **Order storage → File sequence** to save an ordered list of file paths per innermost group in the Base view. No numeric priority is stored for this mode. First activation preserves the displayed order; switching away and back restores the saved sequence. The existing Note property and Base view modes retain their values.
+
+**New files → Top / Bottom** controls automatic arrivals, defaulting to Bottom. Changing it affects future arrivals only. Drops above/below a row always use that position. Drops onto a group header always insert at the top, including multi-row and parent-header drops; moved rows retain their relative order and deeper grouping values. Empty groups accept the moved rows as their initial sequence.
+
+Filtered-out files keep their saved positions. Renames are tracked while the view is open; a rename made while closed is treated as a new arrival on reopen. Confirmed deletions are removed from saved sequences. Native filters and row limits run before NosyGrid receives results and cannot use private sequences. Pure reorders do not write note frontmatter; cross-group moves can still update grouping properties. Numeric direction and decimal precision do not apply in File sequence mode.
+
+## Active note row
+
+The row for the last focused Markdown note is marked in NosyGrid views containing that file. Returning focus to NosyGrid, a Base or Settings preserves the target. Focusing another note replaces it. The marker uses the complete file identity/path, follows renames and clears when the note is deleted or its last note pane closes. Reading/editing views and popout windows are supported. Hidden, collapsed or off-screen rows are not revealed; an off-screen row receives the marker when mounted.
+
+In **Style Settings → NosyGrid → Active note row**, configure outline thickness (0–6 px), outline color, background color and opacity, text color, text size (80–150%) and font weight (100–900). These styles apply across NosyGrid views and update live. Defaults work without Style Settings. Highlight-driven sizing is presentation only; it does not save row heights, change selection or write note/Base data.
+
+## Ordering and writes in numeric modes
 
 - **Order storage** defaults to **Note property** for existing views. In that mode, only a real numeric frontmatter property can control manual order. File and formula properties are read-only and cannot be selected as the ordering property. Text values such as `high` or `"1"` disable reordering rather than being overwritten.
 - Set **Maximum decimal places** in the Base view settings (0–6, default 2). Reordering allocates fractional ranks inside the destination gap, changing only the moved notes whenever possible. A move between 1 and 2 can assign 1.5. When the decimal grid has no space, only the smallest surrounding range is rebalanced. Boundary moves extend the range; zero and negative ranks are valid. Changing precision or opening a view never rewrites existing values, including values with more decimals than the current setting.
@@ -108,7 +122,7 @@ Clipboard links always use vault-qualified wiki syntax, including the file exten
 
 ## Current scope
 
-This is an independently rendered table using the public Bases API, not a subclass of Obsidian's private native table. It supports Bases filtering, visible columns, friendly property names, grouping, rich property rendering, inline editing, note links, rectangular cell selection/paste, horizontal scrolling, and column resizing. Formula values and computed file properties (size, extension, timestamps, etc.) are read-only. Native table summaries and persistent column widths are not implemented. Desktop drag-and-drop is supported; the grip's movement menu is the alternative on touch devices. Very large result sets are not virtualized.
+This is an independently rendered table using the public Bases API. It supports Bases filtering, visible columns, friendly property names, grouping, rich property rendering, inline editing, note links, rectangular cell selection/paste, horizontal scrolling, and summaries. Formula values and computed file properties (size, extension, timestamps, etc.) are read-only. Desktop drag-and-drop is supported; the grip's movement menu is the alternative on touch devices. Large results use virtual scrolling in ungrouped, grouped and board layouts. Only viewport rows plus a buffer are mounted; the full logical result remains available for selection, copying, navigation and dragging. Virtualization does not impose a Base row limit.
 
 The public API exposes `BasesEntry.getValue` and `Value.renderTo`, but no property setter or native cell-editor factory. Note edits therefore use `FileManager.processFrontMatter`; renames use `FileManager.renameFile`. No private Obsidian editor classes are used.
 
@@ -153,7 +167,7 @@ Group headers display aliased note links using Obsidian's public LinkValue rende
 - Drop above/below a row in another group to change membership and insert at that position. New ranks follow the configured A → Z / Z → A direction, preserving destination neighbours unless local rebalancing is needed. If the ordering property itself is a grouping property, that grouping value takes precedence over positional ranking. Single-row reordering within the same group keeps the existing **Undo reorder** behavior.
 - Drops into **No value** remove the corresponding note property. Numbers, booleans and list values keep their types. Note links retain target identity, aliases and heading/block subpaths when rebased for another folder. Equivalent links with different aliases or source-relative spelling share a custom group; reordering within that group preserves each note's existing alias.
 - Formula results and computed file properties cannot be assigned. A move within the same computed parent may still change writable child properties. Writable folder/name/path groups use the existing file-renaming checks. The native first grouping property is read through a small, isolated, read-only compatibility accessor because the public Bases API does not expose it; if it cannot be identified, cross-native-group moves are rejected without guessing.
-- Group moves and multi-row reorders are one **Undo edit** operation. All changes are preflighted, each note's frontmatter is updated once, and failures roll back earlier writes when no conflicting external edits prevent recovery. Changing a destination during a move or refreshing the table invalidates the move. Selection follows notes through refreshes and renames; notes hidden by collapse/filtering leave the selection. Filters may hide a moved note after its properties change.
+- Group moves and multi-row reorders are one **Undo edit** operation. All changes are preflighted, each note's frontmatter is updated once, and failures roll back earlier writes when no conflicting external edits prevent recovery. Validated note-property moves appear at the destination with a saving indicator while persistence completes; the view reconciles with the authoritative query and restores the pending presentation on failure. Folder moves show a marker while the rename is pending. Ordinary membership changes reuse group tables and their virtual viewports. Conflicting destination changes cancel the operation. Selection follows notes through refreshes and renames; notes hidden by collapse/filtering leave the selection. Filters may hide a moved note after its properties change.
 
 ## Persistent group values
 

@@ -138,12 +138,12 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     assert.deepEqual(await page.evaluate(()=>records[2].fm.other),['[[Note 3]]']);
     assert.deepEqual(await page.evaluate(()=>records[1].fm.items),['[[Note 3]]']);
     assert.deepEqual(await page.evaluate(()=>records.map(r=>r.fm.priority)),[1,2,3],'link drops never reorder rows');
-    await page.evaluate(()=>testView.editCell(entries[2],'note.other'));
+    await page.evaluate(()=>testView.grid.editCell(entries[2].file.path,'note.other'));
     const draft=listTarget.locator('.manual-order-list-item-input').last();await draft.fill('unsaved draft');
     await textSource.dragTo(listTarget);
     await page.waitForFunction(()=>records[2].fm.other.includes('[[Note 3|Third]]'));
     assert.deepEqual(await page.evaluate(()=>records[2].fm.other),['[[Note 3]]','unsaved draft','[[Note 3|Third]]']);
-    await page.evaluate(async()=>{await testView.editor?.save();await testView.editCell(entries[0],'note.text');});
+    await page.evaluate(async()=>{await testView.grid.editor?.save();await testView.grid.editCell(entries[0].file.path,'note.text');});
     const raw=page.locator('td[data-path="Note 1.md"][data-property="note.text"] textarea');
     const sourcePoint=await raw.evaluate(input=>{
       input.focus();input.setSelectionRange(input.value.indexOf('[['),input.value.indexOf(']]')+2);
@@ -165,7 +165,7 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     assert.equal(await page.evaluate(()=>JSON.stringify(records.map(record=>record.fm))),contentsBefore);
     assert.equal(await page.evaluate(()=>JSON.stringify(options.manualRowHeights)),heightSettingsBefore);
     await page.locator('#view').screenshot({path:'test-build/cell-range-selection.png'});
-    const historyBefore=await page.evaluate(()=>plugin.editHistory.length),writesBefore=await page.evaluate(()=>writes);
+    const historyBefore=await page.evaluate(()=>testView.source.operations.editHistory.length),writesBefore=await page.evaluate(()=>writes);
     await page.evaluate(()=>{
       const data=new DataTransfer();data.setData('text/plain','first\t[one, two]\t001\nsecond\t[[Note 1]]\tnew text\nthird\t"[[Note 2]]\nsecond item"\tfalse');
       document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
@@ -175,17 +175,17 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     assert.deepEqual(await page.evaluate(()=>records[0].fm.other),['one','two']);
     assert.deepEqual(await page.evaluate(()=>records[2].fm.other),['[[Note 2]]','second item']);
     assert.equal(await page.evaluate(()=>writes),writesBefore+3,'a grid paste writes each note once');
-    assert.equal(await page.evaluate(()=>plugin.editHistory.length),historyBefore+1);
+    assert.equal(await page.evaluate(()=>testView.source.operations.editHistory.length),historyBefore+1);
     assert.equal(await page.locator('[aria-selected=true]').count(),9,'paste retains the selected range');
     assert.equal(await page.evaluate(()=>JSON.stringify(options.manualRowHeights)),heightSettingsBefore);
-    await page.evaluate(()=>plugin.undoEdit());
+    await page.evaluate(()=>testView.source.operations.undoEdit());
     assert.equal(await page.evaluate(()=>JSON.stringify(records.map(record=>record.fm))),contentsBefore,'one undo restores the complete paste');
     await page.evaluate(()=>{
       const data=new DataTransfer();data.setData('text/plain','filled');document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
     });
     await page.waitForFunction(()=>records.every(record=>record.fm.text==='filled'));
     assert.deepEqual(await page.evaluate(()=>records.map(record=>record.fm.items)),[['filled'],['filled'],['filled']]);
-    await page.evaluate(()=>plugin.undoEdit());
+    await page.evaluate(()=>testView.source.operations.undoEdit());
     assert.equal(await page.evaluate(()=>JSON.stringify(records.map(record=>record.fm))),contentsBefore);
     await page.locator('td[data-path="Note 2.md"][data-property="note.other"]').click({position:{x:3,y:3},modifiers:['Shift']});
     assert.equal(await page.locator('[aria-selected=true]').count(),4);
@@ -211,7 +211,7 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     assert.deepEqual(await page.locator('.manual-order-bases').evaluate(root=>({x:root.scrollLeft,y:root.scrollTop})),scroll,'selection auto-scroll stops on release');
     await page.evaluate(()=>{
       records.splice(3);entries.splice(3);records.forEach((record,i)=>{record.fm.team=i<2?'Project A':'Project B';record.fm.stage=i===1?'Waiting':'Ready';});
-      document.getElementById('view').style.height='800px';testView.selection.clear();openView();
+      document.getElementById('view').style.height='800px';testView.grid.selection.clear();openView();
     });
     await page.getByRole('button',{name:'Groups',exact:true}).click();
     await page.getByLabel('New grouping property',{exact:true}).selectOption('note.team');
@@ -260,14 +260,14 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     await page.getByRole('button',{name:'Move Note 2',exact:true}).click({modifiers:['Shift']});
     assert.equal(await page.locator('.manual-order-row-selected').count(),2);
     await page.getByRole('button',{name:'Move Note 1',exact:true}).dragTo(groupB);
-    await page.waitForFunction(()=>!testView.movingRows&&records[0].fm.team==='Project B'&&records[1].fm.team==='Project B');
+    await page.waitForFunction(()=>!testView.grid.movingRows&&records[0].fm.team==='Project B'&&records[1].fm.team==='Project B');
     assert.deepEqual(await page.evaluate(()=>records.map(record=>record.fm.stage)),['Ready','Waiting','Ready'],'parent-header move preserves deeper values');
     assert.equal(await groupB.getAttribute('aria-expanded'),'false','dropping into a collapsed group keeps its state');
-    await page.evaluate(()=>plugin.undoEdit());
+    await page.evaluate(()=>testView.source.operations.undoEdit());
     assert.deepEqual(await page.evaluate(()=>records.map(record=>record.fm.team)),['Project A','Project A','Project B']);
     await page.evaluate(()=>{options.manualGroups=[{property:'note.team',direction:'asc'}];delete options.manualCollapsedGroups;openView();});
     await page.getByRole('button',{name:'Move Note 1',exact:true}).dragTo(page.locator('td[data-path="Note 3.md"][data-property="note.text"]'),{targetPosition:{x:10,y:40}});
-    await page.waitForFunction(()=>!testView.movingRows&&records[0].fm.team==='Project B');
+    await page.waitForFunction(()=>!testView.grid.movingRows&&records[0].fm.team==='Project B');
     assert.equal(await page.evaluate(()=>records[0].fm.priority),4,'positioned cross-group drop sets the requested order');
     await page.locator('#view').screenshot({path:'test-build/move-rows-between-groups.png'});
     await page.evaluate(()=>{
@@ -282,7 +282,7 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     await page.mouse.move(retentionSource.x+retentionSource.width/2,retentionSource.y+retentionSource.height/2);await page.mouse.down();
     await page.mouse.move(retentionSource.x+retentionSource.width/2+12,retentionSource.y+retentionSource.height/2+6,{steps:4});
     await page.mouse.move(retentionTarget.x+40,retentionTarget.y+15,{steps:12});await page.mouse.move(retentionTarget.x+41,retentionTarget.y+15);await page.mouse.up();
-    await page.waitForFunction(()=>!testView.movingRows&&records[0].fm.team==='Project B');
+    await page.waitForFunction(()=>!testView.grid.movingRows&&records[0].fm.team==='Project B');
     assert.equal(await emptyA.locator('.manual-order-group-count').textContent(),'0');
     assert.equal(await page.locator('tbody tr').count(),3,'the supporting outside note never enters the Base');
     await page.evaluate(()=>{options=JSON.parse(JSON.stringify(options));openView();});
@@ -292,7 +292,7 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     await page.mouse.move(returnSource.x+returnSource.width/2,returnSource.y+returnSource.height/2);await page.mouse.down();
     await page.mouse.move(returnSource.x+returnSource.width/2+12,returnSource.y+returnSource.height/2-6,{steps:4});
     await page.mouse.move(returnTarget.x+40,returnTarget.y+15,{steps:12});await page.mouse.move(returnTarget.x+41,returnTarget.y+15);await page.mouse.up();
-    await page.waitForFunction(()=>!testView.movingRows&&records[1].fm.team==='Project A');
+    await page.waitForFunction(()=>!testView.grid.movingRows&&records[1].fm.team==='Project A');
     assert.equal(await emptyA.locator('.manual-order-group-count').textContent(),'1');
     assert.equal(await page.evaluate(()=>records.find(record=>record.file.path==='Outside.md').fm.team),'Project A');
     await page.getByRole('button',{name:'Group',exact:true}).click();
@@ -308,15 +308,15 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     const boardText=page.locator('td[data-path="Note 2.md"][data-property="note.text"]');
     const beforeBoardEdit=await boardText.boundingBox();await boardText.click({position:{x:3,y:3}});await boardText.locator('textarea').fill('edited in board');
     const duringBoardEdit=await boardText.boundingBox();assert.equal(duringBoardEdit.height,beforeBoardEdit.height);assert.equal(duringBoardEdit.width,beforeBoardEdit.width);
-    await boardText.locator('textarea').press('Enter');await page.waitForFunction(()=>records[1].fm.text==='edited in board'&&!testView.editor);
+    await boardText.locator('textarea').press('Enter');await page.waitForFunction(()=>records[1].fm.text==='edited in board'&&!testView.grid.editor);
     const bColumn=page.locator('.manual-order-board-column').filter({has:page.locator(':scope > .manual-order-group-header').filter({hasText:'note.team: Project B'})});
     const moveSource=await page.getByRole('button',{name:'Move Note 2',exact:true}).boundingBox(),moveTarget=await bColumn.boundingBox();
     await page.mouse.move(moveSource.x+moveSource.width/2,moveSource.y+moveSource.height/2);await page.mouse.down();
     await page.mouse.move(moveSource.x+moveSource.width/2+12,moveSource.y+moveSource.height/2+6,{steps:4});
     await page.mouse.move(moveTarget.x+30,moveTarget.y+moveTarget.height-4,{steps:12});await page.mouse.move(moveTarget.x+31,moveTarget.y+moveTarget.height-4);await page.mouse.up();
-    await page.waitForFunction(()=>!testView.movingRows&&records[1].fm.team==='Project B');
+    await page.waitForFunction(()=>!testView.grid.movingRows&&records[1].fm.team==='Project B');
     assert.equal(await page.locator('.manual-order-board-column').first().locator('table th').count(),5,'empty columns keep the chosen table header');
-    await page.evaluate(()=>plugin.undoEdit());assert.equal(await page.evaluate(()=>records[1].fm.team),'Project A');
+    await page.evaluate(()=>testView.source.operations.undoEdit());assert.equal(await page.evaluate(()=>records[1].fm.team),'Project A');
     await page.evaluate(()=>{options=JSON.parse(JSON.stringify(options));openView();});
     assert.equal(await page.locator('.manual-order-bases > .manual-order-group-board > .manual-order-primary-stack > .manual-order-board-column').count(),2,'per-property board layout survives reopen');
     await page.evaluate(()=>{
@@ -324,7 +324,7 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
       document.querySelector('[data-group-scroll-key]').scrollLeft=64;
     });
     await boardText.click({position:{x:3,y:3}});await boardText.locator('textarea').fill('board scroll edit');await boardText.locator('textarea').press('Enter');
-    await page.waitForFunction(()=>records[1].fm.text==='board scroll edit'&&!testView.editor);
+    await page.waitForFunction(()=>records[1].fm.text==='board scroll edit'&&!testView.grid.editor);
     assert.equal(await page.locator('[data-group-scroll-key]').first().evaluate(body=>body.scrollLeft),64,'editing preserves the table scroll inside a board column');
     await page.evaluate(()=>{records[2].fm.stage='Waiting';openView();});
     await page.getByRole('button',{name:'Group',exact:true}).click();await page.getByLabel('Group level 2 layout',{exact:true}).selectOption('vertical');
@@ -382,7 +382,7 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
       await page.mouse.move(source.x+source.width/2,source.y+source.height/2);await page.mouse.down();await page.mouse.move(source.x+source.width/2+12,source.y+source.height/2+6,{steps:4});
       await page.mouse.move(bounds.x+bounds.width-8,target.y+12,{steps:12});await page.mouse.move(bounds.x+bounds.width-9,target.y+12);await page.waitForTimeout(160);
       assert.deepEqual(await snapshot(),beforeSelect,'hovering near a board edge does not auto-scroll while dragging rows');
-      await page.mouse.up();await page.waitForFunction(()=>!testView.movingRows&&!testView.rowDropPending&&records[0].fm.team==='C');await page.waitForTimeout(80);
+      await page.mouse.up();await page.waitForFunction(()=>!testView.grid.movingRows&&!testView.grid.rowDropPending&&records[0].fm.team==='C');await page.waitForTimeout(80);
       assert.deepEqual(await snapshot(),beforeSelect,'the completed group move preserves board and table scroll positions');
       if(multiple)assert.equal(await page.evaluate(()=>records[1].fm.team),'C');
       await page.evaluate(()=>{const root=document.querySelector('.manual-order-bases');root.scrollLeft+=10;});assert.equal((await snapshot()).left,beforeSelect.left+10,'normal scrolling resumes after a move');
@@ -430,7 +430,7 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     const groupDrag=async(source,target,after)=>{
       await target.scrollIntoViewIfNeeded();await source.scrollIntoViewIfNeeded();const from=await source.boundingBox(),to=await target.boundingBox();
       await page.mouse.move(from.x+from.width/2,from.y+from.height/2);await page.mouse.down();await page.mouse.move(from.x+from.width/2+12,from.y+from.height/2+6,{steps:4});
-      const x=after?to.x+to.width-16:to.x+16;await page.mouse.move(x,to.y+16,{steps:12});await page.mouse.move(x+1,to.y+16);await page.mouse.up();await page.waitForFunction(()=>!testView.boardOrder.active);
+      const x=after?to.x+to.width-16:to.x+16;await page.mouse.move(x,to.y+16,{steps:12});await page.mouse.move(x+1,to.y+16);await page.mouse.up();await page.waitForFunction(()=>!testView.grid.boardOrder.active);
     };
     const readyGrip=readyColumns.first().locator(':scope > .manual-order-group-header > .manual-order-group-move');
     const backlogColumn=page.locator('.manual-order-board-column').filter({has:page.locator(':scope > .manual-order-group-header').filter({hasText:'note.stage: Backlog'})}).first();
@@ -487,9 +487,9 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
       window.stableTable=document.querySelector('table');window.stableRow=document.querySelector('tr[data-row-path="Note 2.md"]');window.stableOther=document.querySelector('td[data-path="Note 2.md"][data-property="note.items"]');
       window.tableRemovals=0;window.tableObserver=new MutationObserver(records=>{for(const record of records)for(const node of record.removedNodes)if(node===stableTable||node.contains?.(stableTable))tableRemovals++;});tableObserver.observe(document.querySelector('.manual-order-bases'),{childList:true,subtree:true});
     });
-    const inlineText=page.locator('td[data-path="Note 2.md"][data-property="note.text"]');await inlineText.click();await inlineText.locator('textarea').fill('A smooth update');await inlineText.locator('textarea').press('Enter');await page.waitForFunction(()=>!testView.editor&&!plugin.busy);
+    const inlineText=page.locator('td[data-path="Note 2.md"][data-property="note.text"]');await inlineText.click();await inlineText.locator('textarea').fill('A smooth update');await inlineText.locator('textarea').press('Enter');await page.waitForFunction(()=>!testView.grid.editor&&!testView.source.operations.busy);
     assert.equal(await inlineText.textContent(),'A smooth update');assert.equal(await page.evaluate(()=>stableTable===document.querySelector('table')&&stableRow.isConnected&&stableOther.isConnected&&tableRemovals===0),true,'saving text keeps the table, rows and unchanged cells mounted');
-    const inlineList=page.locator('td[data-path="Note 1.md"][data-property="note.items"]');await inlineList.click();await inlineList.locator('.manual-order-list-item-input').first().fill('Updated list entry');await inlineList.locator('.manual-order-list-item-input').first().press('Enter');await page.waitForFunction(()=>records[0].fm.items[0]==='Updated list entry');await page.locator('.manual-order-toolbar').click();await page.waitForFunction(()=>!testView.editor);
+    const inlineList=page.locator('td[data-path="Note 1.md"][data-property="note.items"]');await inlineList.click();await inlineList.locator('.manual-order-list-item-input').first().fill('Updated list entry');await inlineList.locator('.manual-order-list-item-input').first().press('Enter');await page.waitForFunction(()=>records[0].fm.items[0]==='Updated list entry');await page.locator('.manual-order-toolbar').click();await page.waitForFunction(()=>!testView.grid.editor);
     assert.equal(await page.evaluate(()=>stableTable===document.querySelector('table')&&stableRow.isConnected&&tableRemovals===0),true,'list editing and automatic row expansion also preserve the table');await page.evaluate(()=>tableObserver.disconnect());
     assert.equal(await page.locator('.manual-order-row-select,thead input').count(),0,'row selection circles and header selection input are removed');
     const rowHandles=page.locator('tbody .manual-order-handle');await rowHandles.first().click();await rowHandles.nth(2).click({modifiers:['Control']});assert.equal(await page.locator('.manual-order-row-selected').count(),2);
@@ -511,7 +511,7 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     const floatingAfter=await page.locator('.manual-order-row-drag-preview').boundingBox();assert.ok(Math.abs(floatingAfter.x-floatingBefore.x)>30,'the detached preview follows the mouse');
     assert.equal(await page.locator('.manual-order-row-shadow .manual-order-row-controls').first().evaluate(el=>getComputedStyle(el).opacity),'0','source content becomes a shadow placeholder');
     await page.screenshot({path:'test-build/floating-row-preview.png'});
-    const blank=await page.locator('.manual-order-toolbar').boundingBox();await page.mouse.move(blank.x+blank.width/2,blank.y+4,{steps:8});await page.mouse.up();await page.waitForFunction(()=>!testView.drag);
+    const blank=await page.locator('.manual-order-toolbar').boundingBox();await page.mouse.move(blank.x+blank.width/2,blank.y+4,{steps:8});await page.mouse.up();await page.waitForFunction(()=>!testView.grid.drag);
     assert.equal(await page.locator('.manual-order-row-drag-preview,.manual-order-row-shadow').count(),0,'invalid drops restore all originals and remove drag visuals');assert.equal(await page.evaluate(()=>JSON.stringify(records.map(record=>record.fm))),beforeCancelledDrag);
     await page.evaluate(()=>{options.manualGroups=[{property:'note.team',direction:'asc'},{property:'note.stage',direction:'asc',layout:'vertical'}];delete options.manualCollapsedGroups;testView.config.getOrder=()=>['file.name','note.priority','note.items'];testView.onDataUpdated();window.summaryStableTable=document.querySelector('table');});
     await page.locator('.manual-order-summary-trigger[aria-label="Summarize note.priority"]').first().click();await page.locator('.mock-menu').getByRole('button',{name:'Sum',exact:true}).click();

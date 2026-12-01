@@ -1,24 +1,38 @@
 import {type App,type TFile} from 'obsidian';
-import {expectRecord} from './validation';
-import {editableProperty,readCells,renameTarget,sameValue,writeCell,type CellSnapshot,type CellValue} from './editing';
+import {expectRecord} from '../../validation';
+import {CellReads,editableProperty,renameTarget,sameValue,writeCell,type CellSnapshot,type CellValue} from './editing';
+import type {MoveTrace} from './move-timing';
 
 export interface CellChange {before:CellSnapshot;after:CellValue}
 export interface CellEdit {before:CellSnapshot;after:CellSnapshot}
+export interface BatchHooks {
+  guards?:{before:CellSnapshot;message:string}[];
+  validated?:()=>void;
+  trace?:MoveTrace;
+}
 
 /** Validate the entire operation first, write once per note, and roll back completed units on failure. */
-export async function applyCellBatch(app:App,input:CellChange[]):Promise<CellEdit[]> {
+export async function applyCellBatch(app:App,input:CellChange[],complete?:(renames:ReadonlyMap<string,string>)=>void,hooks?:BatchHooks):Promise<CellEdit[]> {
   const changes=input.filter(change=>!sameValue(change.before,change.after));
   const keys=new Set<string>(),renames=new Map<TFile,CellChange>(),targets=new Set<string>();
   const notes=new Map<TFile,CellChange[]>();
-  const byFile=new Map<TFile,CellChange[]>(),current=new Map<string,CellSnapshot>();
-  for(const change of changes){const group=byFile.get(change.before.file)??[];group.push(change);byFile.set(change.before.file,group);}
-  for(const [file,group] of byFile)for(const snapshot of await readCells(app,file,group.map(change=>change.before.property)))current.set(JSON.stringify([snapshot.path,snapshot.property]),snapshot);
+  const trace=hooks?.trace,preflight=trace?performance.now():0;
+  const reads=new CellReads();
+  for(const {before} of changes)reads.add(before.file,before.property);
+  for(const {before} of hooks?.guards??[])reads.add(before.file,before.property);
+  if(trace)trace.sample.preflightFiles=reads.size;
+  const current=await reads.read(app);
+  for(const {before,message} of hooks?.guards??[]){
+    const latest=current(before.file,before.property);
+    if(!latest||latest.path!==before.path||app.vault.getFileByPath(before.path)!==before.file||!sameValue(before,latest))
+      throw new Error(message);
+  }
   for(const change of changes) {
     const {before}=change,key=JSON.stringify([before.path,before.property]);
     if(keys.has(key))throw new Error('The paste contains the same cell more than once.');keys.add(key);
     if(!editableProperty(before.property,before.file.extension))throw new Error(`${before.property} is read-only.`);
     if(before.file.path!==before.path||app.vault.getFileByPath(before.path)!==before.file)throw new Error(`${before.path} moved or was deleted.`);
-    const latest=current.get(key);
+    const latest=current(before.file,before.property);
     if(!latest||!sameValue(before,latest))throw new Error(`${before.file.basename}: ${before.property} changed. Paste again using the current values.`);
     if(before.property.startsWith('file.')) {
       if(renames.has(before.file))throw new Error('Paste into only one filename, path, or folder column per row at a time.');
@@ -48,6 +62,9 @@ export async function applyCellBatch(app:App,input:CellChange[]):Promise<CellEdi
       }
     });
   };
+  if(trace)trace.sample.preflightMs=performance.now()-preflight;
+  hooks?.validated?.();
+  const writeStart=trace?performance.now():0;
   try {
     for(const group of notes.values()) {
       await writeNote(group);
@@ -57,6 +74,12 @@ export async function applyCellBatch(app:App,input:CellChange[]):Promise<CellEdi
     for(const change of renames.values()) {
       const after=await writeCell(app,change.before,change.after),edit={before:change.before,after};
       completed.push({edits:[edit],rollback:async()=>{await writeCell(app,after,change.before);}});
+    }
+    if(trace)trace.sample.writeMs=performance.now()-writeStart;
+    if(complete){
+      const renamed=new Map<string,string>();
+      for(const change of renames.values())renamed.set(change.before.path,change.before.file.path);
+      complete(renamed);
     }
   } catch(error) {
     const failed:string[]=[];

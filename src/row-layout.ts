@@ -1,6 +1,8 @@
 export const DEFAULT_ROW_HEIGHT=48;
 export const ROW_HEIGHT_KEY='manualRowHeights';
 const CONTROL_HEIGHT=12;
+const CELL_CHROME=15; // Vertical padding and the bottom border.
+const LIST_LINE_HEIGHT=20;
 
 export function readRowHeights(value:unknown):Map<string,number> {
   if(!value || typeof value!=='object' || Array.isArray(value))return new Map();
@@ -10,42 +12,83 @@ export function readRowHeights(value:unknown):Map<string,number> {
 
 interface ListCell {content:HTMLElement;viewport:HTMLElement;list:HTMLUListElement;button:HTMLButtonElement;property:string;expand:boolean}
 interface Row {element:HTMLTableRowElement;path:string;lists:ListCell[]}
+interface Presentation {
+  size(path:string):{lineHeight:number;expandedListHeight:number}|undefined;
+  measured():void;
+}
 
 /** Row sizing is presentation state in the Base view, never note frontmatter. */
 export class RowLayout {
   private heights=new Map<string,number>();
-  private rows=new Map<string,Row>();
+  private rows=new Map<HTMLTableRowElement,Row>();
   private observer?:ResizeObserver;
 
-  constructor(private root:HTMLElement,private get:()=>unknown,private save:(value:Record<string,number>|null)=>void,private report:(error:unknown)=>void) {}
+  constructor(private root:HTMLElement,private get:()=>unknown,private save:(value:Record<string,number>|null)=>void,private report:(error:unknown)=>void,
+    private beforeResize?:()=>()=>void,private presentation?:Presentation) {}
 
   begin() {
-    this.observer?.disconnect();this.rows.clear();this.heights=readRowHeights(this.get());
+    this.rows.clear();this.heights=readRowHeights(this.get());this.rebindWindow();
+  }
+
+  rebindWindow(){
+    this.observer?.disconnect();
     const Observer=this.root.ownerDocument.defaultView?.ResizeObserver;
-    if(Observer)this.observer=new Observer(()=>this.measure());
+    this.observer=Observer?new Observer(()=>this.measure()):undefined;
+    for(const row of this.rows.values())for(const cell of row.lists){
+      this.observer?.observe(cell.content);this.observer?.observe(cell.list);
+    }
   }
 
   row(element:HTMLTableRowElement,path:string) {
     element.dataset.rowPath=path;
-    element.style.setProperty('--manual-order-row-height',`${this.heights.get(path)??DEFAULT_ROW_HEIGHT}px`);
-    this.rows.set(path,{element,path,lists:[]});
+    const row={element,path,lists:[]};
+    this.rows.set(element,row);this.apply(row);
+  }
+
+  height(path:string){return this.heights.get(path)??DEFAULT_ROW_HEIGHT;}
+
+  presentedHeight(path:string){
+    const height=this.height(path),style=this.presentation?.size(path);
+    if(!style)return height;
+    // Keep at least one full line above the list control and preserve the line
+    // capacity of expanded rows. The saved height is always the base height.
+    const chrome=CELL_CHROME+CONTROL_HEIGHT;
+    const lines=Math.max(1,Math.floor((height-chrome)/LIST_LINE_HEIGHT));
+    return Math.max(height,chrome+Math.ceil(style.lineHeight*lines),height>DEFAULT_ROW_HEIGHT?style.expandedListHeight:0);
+  }
+
+  updatePresentation(element:HTMLTableRowElement){
+    const row=this.rows.get(element);
+    if(row)this.applyPresentation(row);
+  }
+
+  forgetRow(element:HTMLTableRowElement){
+    const row=this.rows.get(element);
+    if(!row)return;
+    for(const list of row.lists){this.observer?.unobserve(list.content);this.observer?.unobserve(list.list);}
+    this.rows.delete(element);
   }
 
   forgetCell(cell:HTMLElement) {
-    const row=this.rows.get(cell.closest<HTMLTableRowElement>('tr')?.dataset.rowPath??'');if(!row)return;
+    const element=cell.closest<HTMLTableRowElement>('tr'),row=element&&this.rows.get(element);
+    if(!row)return;
     row.lists=row.lists.filter(list=>{
       if(!cell.contains(list.content))return true;
       this.observer?.unobserve(list.content);this.observer?.unobserve(list.list);return false;
     });
   }
 
-  syncHeights() {
-    const next=readRowHeights(this.get()),previous=this.heights;this.heights=next;
-    for(const path of this.rows.keys())if(previous.get(path)!==next.get(path))this.apply(path);
+  syncHeights(beforeChange?:()=>void) {
+    const next=readRowHeights(this.get()),previous=this.heights;
+    const changed=new Set([...previous.keys(),...next.keys()].filter(path=>previous.get(path)!==next.get(path)));
+    if(!changed.size)return false;
+    beforeChange?.();this.heights=next;
+    for(const row of this.rows.values())if(changed.has(row.path))this.apply(row);
+    return true;
   }
 
   list(content:HTMLElement,value:unknown,property:string,render:(item:HTMLElement,value:unknown)=>void) {
-    const row=this.rows.get(content.closest<HTMLTableRowElement>('tr')!.dataset.rowPath!);
+    const element=content.closest<HTMLTableRowElement>('tr'),row=element&&this.rows.get(element);
     if(!row)return;
     content.classList.add('manual-order-list-cell');
     content.closest('td')!.classList.add('manual-order-list-td');
@@ -63,7 +106,11 @@ export class RowLayout {
       event.preventDefault();event.stopPropagation();
       const style=content.ownerDocument.defaultView!.getComputedStyle(content);
       const padding=(parseFloat(style.paddingTop)||0)+(parseFloat(style.paddingBottom)||0);
-      const height=cell.expand?Math.max(this.heights.get(row.path)??DEFAULT_ROW_HEIGHT,Math.ceil(this.naturalHeight(cell)+padding+CONTROL_HEIGHT+1)):DEFAULT_ROW_HEIGHT;
+      let height=DEFAULT_ROW_HEIGHT;
+      if(cell.expand){
+        // Measure the explicit expansion at base typography before saving it.
+        height=Math.max(this.height(row.path),Math.ceil(this.baseNaturalHeight(cell)+padding+CONTROL_HEIGHT+1));
+      }
       this.setHeight(row.path,height);
     };
     this.observer?.observe(content);this.observer?.observe(list);
@@ -95,6 +142,31 @@ export class RowLayout {
         }
       }
     }
+    this.presentation?.measured();
+  }
+
+  fitExpandedLists(elements:HTMLTableRowElement[]){
+    let needed=0;
+    const chrome=CELL_CHROME+CONTROL_HEIGHT;
+    for(const element of elements){
+      const row=this.rows.get(element);
+      if(!row)continue;
+      const base=this.height(row.path);
+      for(const cell of row.lists){
+        const height=this.naturalHeight(cell)+chrome;
+        // Preserve the expanded list when highlighting adds wraps. Other lists
+        // that already overflowed the saved height retain their existing toggle.
+        if(height>base&&height>needed&&this.baseNaturalHeight(cell)+chrome<=base)needed=height;
+      }
+    }
+    return needed;
+  }
+
+  private baseNaturalHeight(cell:ListCell){
+    cell.content.classList.add('manual-order-measuring-base-text');
+    const height=this.naturalHeight(cell);
+    cell.content.classList.remove('manual-order-measuring-base-text');
+    return height;
   }
 
   private naturalHeight(cell:ListCell) {
@@ -112,13 +184,26 @@ export class RowLayout {
     const previous=this.heights;
     const next=readRowHeights(this.get());
     if(height>DEFAULT_ROW_HEIGHT)next.set(path,height);else next.delete(path);
-    this.heights=next;this.apply(path);this.measure();
+    const resized=this.beforeResize?.();
+    this.heights=next;this.applyPath(path);this.measure();
     try {this.save(next.size?Object.fromEntries(next):null);}
-    catch(error) {this.heights=previous;this.apply(path);this.measure();this.report(error);}
+    catch(error) {this.heights=previous;this.applyPath(path);this.measure();this.report(error);}
+    finally {resized?.();}
   }
 
-  private apply(path:string) {
-    this.rows.get(path)?.element.style.setProperty('--manual-order-row-height',`${this.heights.get(path)??DEFAULT_ROW_HEIGHT}px`);
+  private applyPath(path:string){
+    for(const row of this.rows.values())if(row.path===path)this.apply(row);
+  }
+
+  private apply(row:Row) {
+    row.element.style.setProperty('--manual-order-row-height',`${this.height(row.path)}px`);
+    this.applyPresentation(row);
+  }
+
+  private applyPresentation({element,path}:Row){
+    const height=this.presentedHeight(path);
+    if(height===this.height(path))element.style.removeProperty('--manual-order-row-presentation-height');
+    else element.style.setProperty('--manual-order-row-presentation-height',`${height}px`);
   }
 
   rename(oldPath:string,newPath:string) {

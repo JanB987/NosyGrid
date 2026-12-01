@@ -10,7 +10,9 @@ Organize notes in a grid, drag rows between groups, edit their properties in pla
 
 ## Features
 
-- **Manual row ordering.** Drag a handle to reorder notes. Choose note-property ranks or independent Base-view ranks. Fractional allocation preserves unchanged ranks whenever there is space.
+- **Manual row ordering.** Drag a handle to reorder notes. Choose note-property ranks, independent Base-view ranks, or a File sequence saved per group without numeric priorities.
+- **Large result sets.** Virtual scrolling mounts on-screen rows plus a buffer while keeping the complete result set available for selection, editing and dragging.
+- **Active note row.** Highlight the row for the last focused note in another pane. Customize its outline, colors, text size and weight through Style Settings.
 - **Inline editing.** Edit text, numbers, dates, checkboxes, lists and structured values. Rename files from the file-name cell. Ordinary edits update changed cells without rebuilding the table.
 - **Links and lists.** Complete `[[wiki links]]` as you type, use aliases and native link interactions, drag links into other cells, drag file names or selected row handles to other destinations, and add or remove list items.
 - **Selection and clipboard.** Drag across cells to select a range; copy complete values or paste into selected cells. Ctrl/Cmd-click row handles to toggle rows, and Shift-click to select a row range.
@@ -56,7 +58,7 @@ Browser checks run when Chrome/Edge is available on Windows, or when `OBSIDIAN_T
 ## Quick start
 
 1. Open or create a Base and choose **NosyGrid** as its view layout.
-2. Choose **Order storage**: **Note property** (the existing default) or **Base view**. Select **A → Z** or **Z → A** and **Maximum decimal places** (0–6, default 2). Note-property mode requires a numeric **Ordering property**, such as `priority`.
+2. Choose **Order storage**: **Note property** (the existing default), **Base view**, or **File sequence**. The numeric modes offer **A → Z** / **Z → A** and **Maximum decimal places** (0–6, default 2). Note-property mode requires a numeric **Ordering property**, such as `priority`. File sequence offers **New files → Top / Bottom** instead.
 3. Use the Bases **Properties** and **Filter** controls to choose columns and notes.
 4. Drag a row handle to change its position, or click a cell to edit its property.
 5. Open **Group** to add grouping levels. Choose **Horizontal** for sections or **Vertical** for board columns.
@@ -76,6 +78,16 @@ Empty ranks sort after numbered ranks; text ranks such as `high` or `"1"` do not
 **Base view** stores a path-to-rank mapping in that view’s configuration. Pure row reorders read and write no Markdown files, update the existing table immediately, and save one configuration update. Each view can have its own order. Before the first saved move, existing numeric ordering-property values seed the order; text values are ignored. Afterward, new query results appear after ranked notes until positioned manually. Filtered-out notes retain their saved ranks. Switching modes preserves both sets of values and does not copy ranks back to notes.
 
 Group membership changes still edit the corresponding note properties. Positioned group moves save the per-view ranks and membership changes as one undoable action. Renames are tracked while the view is open; if a note is renamed while its Base view is closed, it is treated as a new result when that view reopens. Deleted-file ranks are removed on the next saved reorder. Ordinary note-property cells continue to show and edit the real note values, independently of view ranks. View ranks are not available to native tables, formulas, filters or other plugins; native query filters/limits still determine which notes NosyGrid receives.
+
+**File sequence** stores ordered file paths independently for each innermost group and grouping configuration. First activation preserves the displayed order; returning to the mode restores its saved sequences. **New files → Top / Bottom** controls automatic arrivals, with Bottom as the default. Explicit row drops use the chosen position; group-header drops always put the moved rows at the top. Filtered-out files retain their sequence positions. Pure reorders do not change note properties. Native Bases filters and limits still determine the available results.
+
+## Performance and active note highlighting
+
+Large results use virtual scrolling in tables, groups and boards. Selection, keyboard navigation, copying and dragging work across off-screen rows. Ordinary reorders reuse rows, and group membership changes update the affected groups. Validated note-property moves show a pending destination while saving; failures restore the pending view and reconcile it with the current query. Folder moves show a destination marker until the rename completes.
+
+Focus a Markdown note in another pane to mark its row in each NosyGrid view containing it. The marker remains when you return to NosyGrid or Settings, follows the next focused note, and does not scroll to or reveal hidden rows. It follows renames and clears when the note is deleted or its last pane closes.
+
+With the optional **Style Settings** plugin, open **Style Settings → NosyGrid → Active note row** to adjust outline thickness/color, background color/opacity, text color, text size and font weight. Theme-aware defaults work without Style Settings. Focus changes update presentation without note or Base-setting writes.
 
 ## Try the screenshot examples
 
@@ -121,11 +133,11 @@ Summaries appear in group headers, including collapsed groups, and in a **Total*
 
 - **Note properties:** edited values, numeric ranks, and grouping values changed by a move.
 - **File paths:** explicit file-name, folder or path edits.
-- **Base view:** grouping, colors, row heights, column widths, collapsed/hidden values, manual group order, summary choices and ranks when Base-view ordering is selected.
+- **Base view:** grouping, colors, row heights, column widths, collapsed/hidden values, manual group order, summary choices, Base-view ranks and File sequences.
 
 Opening a view does not normalize note data. Reordering affects the current leaf group and query results, not notes excluded by a filter or limit. Hidden notes can retain duplicate ranks. Undo history lasts for the current plugin session and is separate from Obsidian's text-editor undo.
 
-Formula and computed file properties are read-only. A layout rebuild is still needed when files enter or leave the query, grouping changes, files are renamed or columns change. Automated desktop interaction tests use mock Obsidian APIs. The documentation examples were also checked in Obsidian 1.15.0 on Windows; this is not a full compatibility test of every feature, theme or Obsidian version. Mobile touch dragging has not been validated.
+Formula and computed file properties are read-only. Structural changes, such as changing grouping rules or columns, may still rebuild the layout. Automated desktop interaction tests use mock Obsidian APIs; benchmark timings are not live-vault timings. The maintainer tested the new ordering, performance, group-move and active-row behavior in Obsidian. Mobile touch dragging and full cross-version compatibility have not been verified.
 
 ## Development and releases
 
@@ -137,7 +149,7 @@ Formula and computed file properties are read-only. A layout rebuild is still ne
 - The test suite covers editing, selection, clipboard, links, row/group moves, cancellation, persistence, colors, summaries and browser layouts.
 - A tag matching `manifest.json` (for example, `0.26.1`, without `v`) triggers the release workflow.
 
-See [detailed usage notes](docs/usage.md), [release notes](docs/releases/0.31.0.md) and [Obsidian's plugin submission guide](https://docs.obsidian.md/Plugins/Releasing/Submit%20your%20plugin).
+See [detailed usage notes](docs/usage.md), [release notes](docs/releases/0.32.0.md) and [Obsidian's plugin submission guide](https://docs.obsidian.md/Plugins/Releasing/Submit%20your%20plugin).
 
 ## Feedback and license
 

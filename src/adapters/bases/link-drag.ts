@@ -1,6 +1,6 @@
 import {parseLinktext,type App,type TFile} from 'obsidian';
-import {isRecord} from './validation';
-import {splitWikilinks} from './link-syntax';
+import {isRecord} from '../../validation';
+import {splitWikilinks} from '../../link-syntax';
 import {type CellValue} from './editing';
 
 export const LINK_DRAG_TYPE='application/x-manual-order-bases-link';
@@ -53,11 +53,8 @@ export function linkForDestination(app:App,payload:DraggedLink,destinationPath:s
   return `[[${target}${subpath}${pipe<0?'':content.slice(pipe)}]]`;
 }
 
-export function appendTextLink(value:unknown,link:string):string {
-  if(value===null||value===undefined||value==='')return link;
-  if(typeof value!=='string')throw new Error('This Text property contains a non-text value. Choose a Text or List cell.');
-  return value+(/\s$/.test(value)?'':' ')+link;
-}
+import {appendTextLink} from '../../grid/values';
+export {appendTextLink};
 export function appendLinkValue(value:unknown,type:'text'|'list',link:string):CellValue {
   if(type==='text')return {exists:true,value:appendTextLink(value,link)};
   const items:unknown[]=Array.isArray(value)?value:value==null?[]:[value];

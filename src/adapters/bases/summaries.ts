@@ -1,4 +1,4 @@
-import {Menu,Modal,type App,type BasesPropertyId,type BasesEntry,type BasesQueryResult,type QueryController,type Value,type BasesViewConfig} from 'obsidian';
+import {Menu,Modal,type App,type BasesPropertyId,type BasesQueryResult,type QueryController,type Value,type BasesViewConfig} from 'obsidian';
 export const SUMMARIES_KEY='summaries';
 export function readSummaries(raw:unknown):Record<string,string> {
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return {};
@@ -17,6 +17,7 @@ export function readViewSummaries(config:BasesViewConfig,properties:BasesPropert
   return result;
 }
 export function setViewSummary(config:BasesViewConfig,property:BasesPropertyId,key:string|null) {
+  if((readViewSummaries(config,[property])[property]??null)===key)return;
   const native=config as BasesViewConfig&NativeSummaryConfig;
   if(typeof native.setSummaryKey==='function'){native.setSummaryKey(property,key);return;}
   const next=readSummaries(config.get(SUMMARIES_KEY));if(key)next[property]=key;else delete next[property];
@@ -42,15 +43,31 @@ export function summaryMenu(app:App,property:BasesPropertyId,label:string,type:s
 interface Target {element:HTMLElement;paths:string[];kind:'group'|'total';stamp?:string}
 export class Summaries {
   private targets:Target[]=[];
+  private groups=new Map<HTMLElement,Target>();
+  private overall?:Target;
   constructor(private root:HTMLElement,private controller:QueryController,private app:App,private get:()=>Record<string,string>,private label:(property:BasesPropertyId)=>string,private open:(property:BasesPropertyId,event:MouseEvent)=>void){}
-  begin(){this.targets=[];}
-  group(header:HTMLElement,entries:BasesEntry[]) {this.targets.push({element:header.createDiv({cls:'manual-order-group-summary'}),paths:entries.map(entry=>entry.file.path),kind:'group'});}
-  total(entries:BasesEntry[]) {this.targets.push({element:this.root.createDiv({cls:'manual-order-summary-total-host'}),paths:entries.map(entry=>entry.file.path),kind:'total'});}
+  begin(){this.targets=[];this.groups.clear();this.overall=undefined;}
+  group(header:HTMLElement,paths:string[]) {
+    const target:Target={element:header.createDiv({cls:'manual-order-group-summary',attr:{hidden:''}}),paths,kind:'group'};
+    this.targets.push(target);this.groups.set(header,target);
+  }
+  updateGroup(header:HTMLElement,paths:string[]){const target=this.groups.get(header);if(target)target.paths=paths;}
+  total(paths:string[]) {
+    this.overall={element:this.root.createDiv({cls:'manual-order-summary-total-host',attr:{hidden:''}}),paths,kind:'total'};
+    this.targets.push(this.overall);
+  }
+  updateTotal(paths:string[]){if(this.overall)this.overall.paths=paths;}
   refresh(data:BasesQueryResult,columns:BasesPropertyId[]) {
-    const configured=this.get(),active=columns.filter(property=>configured[property]),entries=new Map(data.data.map(entry=>[entry.file.path,entry]));
+    const configured=this.get(),active=columns.filter(property=>configured[property]);
+    if(!active.length){
+      for(const target of this.targets)if(target.stamp!==undefined){
+        if(target.kind==='group')target.element.parentElement?.classList.remove('has-summary');
+        target.element.hidden=true;target.stamp=undefined;target.element.empty();
+      }
+      return;
+    }
+    const entries=new Map(data.data.map(entry=>[entry.file.path,entry]));
     for(const target of this.targets) {
-      if(target.kind==='group')target.element.parentElement?.classList.toggle('has-summary',!!active.length);
-      target.element.hidden=!active.length;if(!active.length){target.stamp=undefined;target.element.empty();continue;}
       const rows=[...new Set(target.paths)].flatMap(path=>entries.get(path)?[entries.get(path)!]:[]);
       const results=new Map<BasesPropertyId,{value:Value|undefined;text:string;error:string}>(active.map(property=>{
         try {const value=data.getSummaryValue(this.controller,rows,property,configured[property]);return [property,{value,text:value.toString(),error:''}] as const;}
@@ -58,6 +75,8 @@ export class Summaries {
       }));
       const stamp=JSON.stringify([columns,active.map(property=>[property,this.label(property),configured[property],results.get(property)!.text,results.get(property)!.error])]);
       if(stamp===target.stamp)continue;target.stamp=stamp;target.element.empty();
+      if(target.kind==='group')target.element.parentElement?.classList.add('has-summary');
+      target.element.hidden=false;
       let host=target.element;
       if(target.kind==='total'){host=target.element.createEl('table',{cls:'manual-order-table manual-order-summary-total',attr:{'aria-label':'Total summaries'}}).createEl('tfoot').createEl('tr');host.createEl('th',{text:'Total',cls:'manual-order-summary-total-label'});}
       for(const property of target.kind==='total'?columns:active) {

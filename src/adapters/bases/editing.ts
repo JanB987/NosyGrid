@@ -1,9 +1,9 @@
-import { getFrontMatterInfo, parseYaml, stringifyYaml, type App, type TFile, type BasesPropertyId } from 'obsidian';
+import { getFrontMatterInfo, parseYaml, type App, type TFile, type BasesPropertyId } from 'obsidian';
 
-import {expectRecord} from './validation';
+import {expectRecord} from '../../validation';
 
-export type EditorType = 'text' | 'number' | 'checkbox' | 'date' | 'datetime' | 'list' | 'yaml';
-export interface CellValue { exists: boolean; value: unknown }
+import {sameValue,type CellValue,type EditorType} from '../../grid/values';
+export {sameValue,formatValue,parseEditorValue,type CellValue,type EditorType} from '../../grid/values';
 export interface CellSnapshot extends CellValue { file: TFile; path: string; property: BasesPropertyId }
 const fileFields = new Set(['file.name', 'file.basename', 'file.path', 'file.folder']);
 
@@ -37,49 +37,6 @@ export function inferType(value: unknown, name: string): EditorType {
   return 'text';
 }
 
-export function formatValue(value: unknown, type: EditorType): string {
-  if (value == null) return '';
-  if (type === 'yaml') return stringifyYaml(value).trimEnd();
-  if (type === 'list') return Array.isArray(value) ? value.join('\n') : String(value);
-  if (type === 'datetime') return String(value).replace(' ', 'T');
-  return String(value);
-}
-
-function validDate(text: string): boolean {
-  const date = text.slice(0,10);
-  const parsed = new Date(`${date}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0,10)===date;
-}
-
-export function parseEditorValue(text: string, type: EditorType, checked = false): CellValue {
-  if (type === 'checkbox') return {exists:true,value:checked};
-  if (!text.trim()) return {exists:false,value:undefined};
-  let value: unknown = text;
-  if (type === 'number') {
-    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text.trim()) || !Number.isFinite(Number(text))) {
-      throw new Error('Enter a finite number.');
-    }
-    value = Number(text);
-  } else if (type === 'date' || type === 'datetime') {
-    const pattern = type === 'date' ? /^\d{4}-\d{2}-\d{2}$/ : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
-    if (!pattern.test(text) || !validDate(text) || (type==='datetime' && (Number(text.slice(11,13))>23 || Number(text.slice(14,16))>59 || Number(text.slice(17,19)||0)>59))) {
-      throw new Error(`Enter a valid ${type === 'date' ? 'date' : 'date and time'}.`);
-    }
-  } else if (type === 'list') value = text.split(/\r?\n/).map(item=>item.trim()).filter(Boolean);
-  else if (type === 'yaml') value = parseYaml(text);
-  return {exists:true,value};
-}
-
-// Preserve the distinction between a missing key, null, false, zero and an empty string.
-export function sameValue(a: CellValue, b: CellValue): boolean {
-  const canonical = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(canonical);
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,canonical(v)]));
-    return value;
-  };
-  return a.exists === b.exists && JSON.stringify(canonical(a.value)) === JSON.stringify(canonical(b.value));
-}
-
 function fileValue(file: TFile, property: BasesPropertyId): string {
   if (property === 'file.path') return file.path;
   if (property === 'file.folder') return file.path.includes('/') ? file.path.slice(0,file.path.lastIndexOf('/')) : '';
@@ -100,6 +57,29 @@ export async function readCells(app:App,file:TFile,properties:BasesPropertyId[])
   }
   return properties.map(property=>property.startsWith('file.')?{file,path,property,exists:true,value:fileValue(file,property)}:
     {file,path,property,exists:Object.hasOwn(fm,property.slice(5)),value:fm[property.slice(5)]});
+}
+
+/** One parse per file in each validation phase. Writes remain serialized. */
+export class CellReads {
+  private requests=new Map<TFile,Set<BasesPropertyId>>();
+  get size(){return this.requests.size;}
+
+  add(file:TFile,property:BasesPropertyId){
+    let properties=this.requests.get(file);
+    if(!properties){properties=new Set();this.requests.set(file,properties);}
+    properties.add(property);
+  }
+
+  async read(app:App){
+    const files=[...this.requests],snapshots=new Map<TFile,Map<BasesPropertyId,CellSnapshot>>();
+    // Bound the number of simultaneous vault reads for large selections.
+    for(let i=0;i<files.length;i+=4){
+      const batch=await Promise.all(files.slice(i,i+4).map(async ([file,properties])=>
+        [file,new Map((await readCells(app,file,[...properties])).map(cell=>[cell.property,cell]))] as const));
+      for(const [file,cells] of batch)snapshots.set(file,cells);
+    }
+    return (file:TFile,property:BasesPropertyId)=>snapshots.get(file)?.get(property);
+  }
 }
 
 export function renameTarget(snapshot: CellSnapshot, value: unknown): string {

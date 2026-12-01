@@ -28,7 +28,7 @@ test('missing values group together and keys survive input order changes',()=>{
 });
 test('invalid or duplicate group rules are ignored and defaults are safe',()=>{
   assert.deepEqual(readGroupRules(null),[]);
-  assert.deepEqual(readGroupRules([null,{}, {property:'bad'}, {property:'note.team',direction:'wrong'}, {property:'note.team',direction:'desc'}, {property:'formula.total',direction:'desc'}]),[{property:'note.team',direction:'asc'},{property:'formula.total',direction:'desc'}]);
+  assert.deepEqual(readGroupRules([null,{}, {property:'bad'}, {property:'note.team',direction:'wrong'}, {property:'note.team',direction:'desc'}, {property:'formula.total',direction:'desc'}],id=>/^(note|file|formula)\..+/.test(id)),[{property:'note.team',direction:'asc'},{property:'formula.total',direction:'desc'}]);
 });
 
 test('grouping rules preserve vertical layout per property and default other values to horizontal',()=>{

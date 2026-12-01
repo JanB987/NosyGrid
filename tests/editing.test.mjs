@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {pathToFileURL} from 'node:url';
-await build({entryPoints:['src/editing.ts'],bundle:true,platform:'node',format:'esm',outfile:'test-build/editing.mjs',external:['yaml'],alias:{obsidian:`${process.cwd()}/tests/obsidian-mock.mjs`}});
+await build({entryPoints:['src/adapters/bases/editing.ts'],bundle:true,platform:'node',format:'esm',outfile:'test-build/editing.mjs',external:['yaml'],alias:{obsidian:`${process.cwd()}/tests/obsidian-mock.mjs`}});
 const {parseEditorValue,inferType,renameTarget,editableProperty,sameValue,parsePropertyTypes}=await import(pathToFileURL(`${process.cwd()}/test-build/editing.mjs`));
 
 test('numbers support negatives, decimals and exponent notation without string coercion',()=>{

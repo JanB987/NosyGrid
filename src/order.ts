@@ -19,11 +19,11 @@ export function numericRank(value: unknown): Rank {
   return value;
 }
 
-export function sortRows<T extends Row>(rows: T[], direction: Direction): T[] {
+export function sortRows<T extends Row>(rows: T[], direction: Direction, tieKey:(row:T)=>string=row=>row.path): T[] {
   return [...rows].sort((a,b) => {
-    if (a.rank === undefined) return b.rank === undefined ? a.path.localeCompare(b.path) : 1;
+    if (a.rank === undefined) return b.rank === undefined ? tieKey(a).localeCompare(tieKey(b)) : 1;
     if (b.rank === undefined) return -1;
-    return (direction === 'asc' ? a.rank-b.rank : b.rank-a.rank) || a.path.localeCompare(b.path);
+    return (direction === 'asc' ? a.rank-b.rank : b.rank-a.rank) || tieKey(a).localeCompare(tieKey(b));
   });
 }
 

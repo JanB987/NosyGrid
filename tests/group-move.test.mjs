@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
-await build({entryPoints:['src/group-move.ts'],bundle:true,platform:'node',format:'esm',outfile:'test-build/group-move.mjs',external:['yaml'],alias:{obsidian:`${process.cwd()}/tests/obsidian-mock.mjs`}});
+await build({entryPoints:['src/adapters/bases/group-move.ts'],bundle:true,platform:'node',format:'esm',outfile:'test-build/group-move.mjs',external:['yaml'],alias:{obsidian:`${process.cwd()}/tests/obsidian-mock.mjs`}});
 const {nativeGroupProperty,nativeGroupValue,rebaseGroupValue,groupIdentity}=await import(pathToFileURL(`${process.cwd()}/test-build/group-move.mjs`));
 const target={path:'Groups/Project.md',basename:'Project'};
 const app={vault:{getFileByPath:p=>p===target.path?target:null},metadataCache:{getFirstLinkpathDest:(text,source)=>path.posix.normalize(path.posix.join(path.posix.dirname(source),`${text}.md`))===target.path?target:null,fileToLinktext:(file,source)=>path.posix.relative(path.posix.dirname(source||'root.md'),file.path).replace(/\.md$/,'')}};

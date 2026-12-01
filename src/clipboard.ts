@@ -1,5 +1,5 @@
 import {parseYaml} from 'obsidian';
-import {parseEditorValue,type CellValue,type EditorType} from './editing';
+import {parseEditorValue,type CellValue,type EditorType} from './grid/values';
 
 /** Vault-root wiki links do not depend on the eventual paste destination. */
 export function rowLinksForClipboard(visiblePaths:Iterable<string>,selected:ReadonlySet<string>):string {

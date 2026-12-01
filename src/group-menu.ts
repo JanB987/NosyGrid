@@ -1,16 +1,15 @@
-import type {BasesPropertyId} from 'obsidian';
 import type {GroupRule} from './grouping';
 
 /** View-owned menu: the native Bases grouping menu has no public extension API. */
-export function renderGroupMenu(host:HTMLElement,rules:GroupRule[],properties:BasesPropertyId[],label:(property:BasesPropertyId)=>string,change:(rules:GroupRule[])=>void,native=false,afterRule?:(host:HTMLElement,rule:GroupRule)=>void) {
+export function renderGroupMenu(host:HTMLElement,rules:GroupRule[],properties:string[],label:(property:string)=>string,change:(rules:GroupRule[])=>void,native=false,afterRule?:(host:HTMLElement,rule:GroupRule)=>void) {
   host.createDiv({text:native?'Nested group by':'Group rows',cls:'manual-order-group-menu-title'});
-  host.createDiv({text:'Levels run from outermost to innermost. Native Bases groups stay outermost.',cls:'manual-order-hint'});
+  host.createDiv({text:native?'Levels run from outermost to innermost. Native Bases groups stay outermost.':'Levels run from outermost to innermost.',cls:'manual-order-hint'});
   rules.forEach((rule,index)=>{
     const row=host.createDiv({cls:'manual-order-group-rule'});
     row.createSpan({text:String(index+1)});
     const property=row.createEl('select',{attr:{'aria-label':`Group level ${index+1} property`}});
     for(const id of properties.filter(id=>id===rule.property||!rules.some(rule=>rule.property===id)))property.createEl('option',{text:label(id),attr:{value:id}});
-    property.value=rule.property;property.onchange=()=>change(rules.map((rule,i)=>i===index?{...rule,property:property.value as BasesPropertyId}:rule));
+    property.value=rule.property;property.onchange=()=>change(rules.map((rule,i)=>i===index?{...rule,property:property.value}:rule));
     const direction=row.createEl('select',{attr:{'aria-label':`Group level ${index+1} direction`}});
     direction.createEl('option',{text:'A → Z',attr:{value:'asc'}});direction.createEl('option',{text:'Z → A',attr:{value:'desc'}});
     direction.value=rule.direction;direction.onchange=()=>change(rules.map((rule,i)=>i===index?{...rule,direction:direction.value==='desc'?'desc':'asc'}:rule));
@@ -32,5 +31,5 @@ export function renderGroupMenu(host:HTMLElement,rules:GroupRule[],properties:Ba
   const property=row.createEl('select',{attr:{'aria-label':'New grouping property'}});
   for(const id of available)property.createEl('option',{text:label(id),attr:{value:id}});
   const add=row.createEl('button',{text:'Add group by'});add.disabled=!available.length;
-  add.onclick=()=>{if(property.value)change([...rules,{property:property.value as BasesPropertyId,direction:'asc'}]);};
+  add.onclick=()=>{if(property.value)change([...rules,{property:property.value,direction:'asc'}]);};
 }

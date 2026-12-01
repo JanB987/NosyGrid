@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {pathToFileURL} from 'node:url';
-await build({entryPoints:['src/link-drag.ts'],bundle:true,platform:'node',format:'esm',outfile:'test-build/link-drag.mjs',external:['yaml'],alias:{obsidian:`${process.cwd()}/tests/obsidian-mock.mjs`}});
+await build({entryPoints:['src/adapters/bases/link-drag.ts'],bundle:true,platform:'node',format:'esm',outfile:'test-build/link-drag.mjs',external:['yaml'],alias:{obsidian:`${process.cwd()}/tests/obsidian-mock.mjs`}});
 const {linkForDestination,appendLinkValue,appendTextLink,readLinkDrag,writeNoteLinksDrag,readNoteLinksDrag,startNativeFileDrag}=await import(pathToFileURL(`${process.cwd()}/test-build/link-drag.mjs`));
 const shared={path:'Source/Shared.md',basename:'Shared'};
 const app={vault:{getFileByPath:path=>path===shared.path?shared:null},metadataCache:{getFirstLinkpathDest:()=>shared,fileToLinktext:(file,destination)=>{assert.equal(destination,'Other/Target.md');return 'Source/Shared';}}};

@@ -1,12 +1,8 @@
-import {Keymap} from 'obsidian';
-import {type EditorOptions} from './cell-editor';
-import {LinkSuggest} from './link-suggest';
-import {wikilinkAt} from './link-syntax';
-import {type CellValue} from './editing';
-import {bindSelectedLinkDrag} from './link-drag';
+import {type EditorOptions,type EditorAssist} from './cell-editor';
+import {type CellValue} from './grid/values';
 
 interface ListOptions extends EditorOptions {initialItem?:number;onHeight?:(height:number)=>void}
-interface Item {row:HTMLElement;input:HTMLTextAreaElement;remove:HTMLButtonElement;original:unknown;initial:string;existing:boolean;suggest?:LinkSuggest;removeDrag?:()=>void}
+interface Item {row:HTMLElement;input:HTMLTextAreaElement;remove:HTMLButtonElement;original:unknown;initial:string;existing:boolean;suggest?:EditorAssist}
 
 /** Individual list items, plus one empty row for adding another item. */
 export class ListCellEditor {
@@ -106,20 +102,13 @@ export class ListCellEditor {
     const item:Item={row,input,remove,original:value,initial,existing};
     this.items.splice(index,0,item);
     if(index<this.host.children.length-1)this.host.insertBefore(row,this.host.children[index]);
-    if(this.options.app) {item.suggest=new LinkSuggest(this.options.app,input,this.options.snapshot.path);item.removeDrag=bindSelectedLinkDrag(input,this.options.app,this.options.snapshot.path);}
+    item.suggest=this.options.assist?.(input);
     input.onfocus=()=>{this.current=item;};
     input.oninput=()=>{
       this.selected.clear();this.paintSelection();
       this.error.hidden=true;input.removeAttribute('aria-invalid');remove.hidden=!input.value.trim()&&!item.existing;
       this.normalizeLines();this.resize(item);this.updateHeight();this.options.onInput?.();
     };
-    input.addEventListener('click',event=>{
-      if(this.closed||this.pending||!this.options.app||!Keymap.isModEvent(event)||input.selectionStart!==input.selectionEnd)return;
-      const link=wikilinkAt(input.value,input.selectionStart);
-      if(!link?.target)return;
-      event.preventDefault();event.stopImmediatePropagation();item.suggest?.dismiss();
-      void this.options.app.workspace.openLinkText(link.target,this.options.snapshot.path,Keymap.isModEvent(event));
-    },true);
     input.onkeydown=event=>{
       if(event.shiftKey&&(event.key==='ArrowUp'||event.key==='ArrowDown')) {
         event.preventDefault();event.stopPropagation();this.anchor??=item;
@@ -158,7 +147,7 @@ export class ListCellEditor {
     remove.onmousedown=event=>event.preventDefault();
     remove.onclick=event=>{
       event.preventDefault();event.stopPropagation();if(this.pending||this.closed)return;
-      const index=this.items.indexOf(item);item.suggest?.destroy();item.removeDrag?.();this.items.splice(index,1);row.remove();
+      const index=this.items.indexOf(item);item.suggest?.destroy();this.items.splice(index,1);row.remove();
       if(!this.items.length)this.add('');
       this.focusItem(this.items[Math.min(index,this.items.length-1)]);this.updateHeight();
       void this.commit(false);
@@ -238,5 +227,5 @@ export class ListCellEditor {
   }
   private setReadOnly(value:boolean) {for(const item of this.items){item.input.readOnly=value;item.remove.disabled=value;}}
   cancel() {if(!this.pending&&!this.closed){this.dispose();this.options.close(0);}}
-  dispose() {this.closed=true;if(this.pointerReset!==undefined)this.options.cell.ownerDocument.defaultView?.clearTimeout(this.pointerReset);this.host.removeEventListener('pointerdown',this.itemDown);this.options.cell.ownerDocument.removeEventListener('pointermove',this.itemMove);this.options.cell.ownerDocument.removeEventListener('pointerup',this.itemUp);this.options.cell.removeEventListener('mousedown',this.cellMouseDown);this.options.cell.ownerDocument.removeEventListener('pointerdown',this.outsidePointerDown);this.items.forEach(item=>{item.suggest?.destroy();item.removeDrag?.();});}
+  dispose() {this.closed=true;if(this.pointerReset!==undefined)this.options.cell.ownerDocument.defaultView?.clearTimeout(this.pointerReset);this.host.removeEventListener('pointerdown',this.itemDown);this.options.cell.ownerDocument.removeEventListener('pointermove',this.itemMove);this.options.cell.ownerDocument.removeEventListener('pointerup',this.itemUp);this.options.cell.removeEventListener('mousedown',this.cellMouseDown);this.options.cell.ownerDocument.removeEventListener('pointerdown',this.outsidePointerDown);this.items.forEach(item=>{item.suggest?.destroy();});}
 }

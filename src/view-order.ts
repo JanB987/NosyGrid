@@ -1,7 +1,12 @@
-import type {BasesViewConfig} from 'obsidian';
+import type {GridViewState} from './grid/view-state';
 import type {Change,Row} from './order';
 export const VIEW_RANKS_KEY='manualViewRanks';
-export interface OrderEdit {owner:ViewOrder;check:()=>void;redo:()=>void;undo:()=>void}
+export interface OrderEdit {
+  saveAfterCells?:boolean;
+  validate?:(undo:boolean)=>void;
+  redo:(renames?:ReadonlyMap<string,string>)=>void;
+  undo:(renames?:ReadonlyMap<string,string>)=>void;
+}
 function ranks(raw:unknown):Map<string,number> {
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return new Map();
   return new Map(Object.entries(raw).filter((entry):entry is [string,number]=>typeof entry[1]==='number'&&Number.isFinite(entry[1])));
@@ -15,8 +20,9 @@ export class ViewOrder {
   private cachedRaw:unknown=Symbol();
   private cached?:Map<string,number>;
   private receipts:{before:Map<string,number>|undefined;after:Map<string,number>}[]=[];
-  constructor(private config:()=>BasesViewConfig,private refresh:()=>void,private exists:(path:string)=>boolean){}
+  constructor(private config:()=>GridViewState,private refresh:()=>void,private exists:(path:string)=>boolean){}
   active(){return this.config().get('orderStorage')==='view';}
+  get writing(){return this.preview!==undefined;}
   invalidate(){this.cachedRaw=Symbol();}
   private saved():Map<string,number>|undefined {
     const raw:unknown=this.config().get(VIEW_RANKS_KEY);
@@ -37,7 +43,7 @@ export class ViewOrder {
     for(const change of changes){if(change.after===undefined)after.delete(change.path);else after.set(change.path,change.after);}
     const receipt={before,after};this.receipts.push(receipt);if(this.receipts.length>50)this.receipts.shift();
     const check=(expected:Map<string,number>|undefined)=>{this.invalidate();if(!this.active()||!same(this.saved(),expected))throw new Error('The view order changed. Undo or reorder was cancelled.');};
-    return {owner:this,check:()=>check(receipt.after),redo:()=>{check(receipt.before);this.write(receipt.after);},undo:()=>{check(receipt.after);this.write(receipt.before);}};
+    return {redo:()=>{check(receipt.before);this.write(receipt.after);},undo:()=>{check(receipt.after);this.write(receipt.before);}};
   }
   rename(oldPath:string,newPath:string) {
     if(oldPath===newPath)return;

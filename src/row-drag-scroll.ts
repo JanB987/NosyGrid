@@ -24,7 +24,16 @@ export class RowDragScroll {
       for(const body of this.root.querySelectorAll<HTMLElement>('[data-group-scroll-key]')){const position=this.saved.groups.get(body.dataset.groupScrollKey!);if(position)apply(body,position);}
     } finally {this.restoring=false;}
   };
-  pan(dx:number,dy:number){if(!this.saved)return;this.saved.root.left+=dx;this.saved.root.top+=dy;this.restore();this.saved.root.left=this.root.scrollLeft;this.saved.root.top=this.root.scrollTop;}
+  pan(dx:number,dy:number,target=this.root){
+    if(!this.saved)return false;
+    const position=target===this.root?this.saved.root:this.saved.groups.get(target.dataset.groupScrollKey??'');
+    if(!position)return false;
+    const left=target.scrollLeft,top=target.scrollTop;
+    position.left+=dx;position.top+=dy;
+    this.restore();
+    position.left=target.scrollLeft;position.top=target.scrollTop;
+    return position.left!==left||position.top!==top;
+  }
   unlock(){this.restore();this.saved=undefined;}
   destroy(){this.unlock();this.root.removeEventListener('scroll',this.restore,true);}
 }

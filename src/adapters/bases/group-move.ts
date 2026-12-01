@@ -1,9 +1,9 @@
 import type {App,BasesPropertyId,Value,ListValue} from 'obsidian';
-import {splitWikilinks} from './link-syntax';
+import {splitWikilinks} from '../../link-syntax';
 import {linkForDestination,linkDragPayload} from './link-drag';
 import type {CellValue} from './editing';
 
-export interface GroupBinding {property:BasesPropertyId;value:CellValue;sourcePath:string;original?:CellValue}
+export type {GroupBinding} from '../../grouping';
 export const ROW_DRAG_TYPE='application/x-manual-order-bases-rows';
 
 /** Native grouping has no public accessor. Keep this read-only compatibility access isolated. */
@@ -32,7 +32,7 @@ export function rebaseGroupValue(value:unknown,app:App,source:string,destination
 export function groupIdentity(value:unknown,app:App,source:string):unknown {
   if(value===null||value===undefined||value==='')return undefined;
   if(Array.isArray(value))return value.map(item=>groupIdentity(item,app,source));
-  if(typeof value!=='string')return value;
+  if(typeof value!=='string'||!value.includes('[['))return value;
   return splitWikilinks(value).map(part=>{
     if(!part.target)return part.text;
     const raw=rebaseGroupValue(part.text,app,source,'') as string;
