@@ -6,8 +6,8 @@ import {JSDOM} from 'jsdom';
 import {parse,stringify} from 'yaml';
 import {pathToFileURL} from 'node:url';
 import {readFileSync} from 'node:fs';
-await build({stdin:{contents:"export {default,ManualOrderView} from './src/main.ts'; export {MarkdownView} from 'obsidian';",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',outfile:'test-build/plugin.mjs',external:['yaml'],alias:{obsidian:`${process.cwd()}/tests/obsidian-mock.mjs`}});
-const {default:Plugin,ManualOrderView,MarkdownView}=await import(pathToFileURL(`${process.cwd()}/test-build/plugin.mjs`));
+await build({stdin:{contents:"export {default,ManualOrderView} from './src/main.ts'; export {timeGroupMove} from './src/adapters/bases/move-timing'; export {MarkdownView} from 'obsidian';",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',outfile:'test-build/plugin.mjs',external:['yaml'],alias:{obsidian:`${process.cwd()}/tests/obsidian-mock.mjs`}});
+const {default:Plugin,ManualOrderView,MarkdownView,timeGroupMove}=await import(pathToFileURL(`${process.cwd()}/test-build/plugin.mjs`));
 
 function setup(values=[1,2,3],columns=['file.name','note.priority']) {
   const dom=new JSDOM('<div id="view"></div>');
@@ -1905,7 +1905,7 @@ test('filename-only order updates preserve table, row and cell identity in all s
     const save=ctx.view.config.set;
     ctx.view.config.set=(...args)=>{saves++;save(...args);};
     const samples=[];
-    globalThis.__nosyGridPerf=sample=>samples.push(sample);
+    ctx.dom.window.__nosyGridPerf=sample=>samples.push(sample);
     try {
       cells[2].focus();
       await ctx.view.grid.move('Note 3.md','Note 1.md',false,0);
@@ -1921,7 +1921,7 @@ test('filename-only order updates preserve table, row and cell identity in all s
       assert.equal(saves,before);
       assert.equal(samples.at(-1).result,'unchanged');
       assert.equal(samples.at(-1).cellReplacements,0);
-    } finally {delete globalThis.__nosyGridPerf;}
+    } finally {delete ctx.dom.window.__nosyGridPerf;}
   }
 });
 
@@ -1929,13 +1929,45 @@ test('queued write notifications are absorbed by the same-turn Bases update',asy
   const ctx=setup([1,2,3],['file.name']);
   t.after(()=>{ctx.view.unload();ctx.dom.window.close();});
   const samples=[];
-  globalThis.__nosyGridPerf=sample=>samples.push(sample);
+  ctx.dom.window.__nosyGridPerf=sample=>samples.push(sample);
   try{
     ctx.plugin.refresh();ctx.plugin.refresh();ctx.plugin.refresh();
     ctx.view.onDataUpdated();
     await Promise.resolve();
     assert.deepEqual(samples.map(sample=>sample.result),['unchanged']);
-  }finally{delete globalThis.__nosyGridPerf;}
+  }finally{delete ctx.dom.window.__nosyGridPerf;}
+});
+
+test('group move diagnostics use the owning window hook, clock and animation frames',t=>{
+  const main=new JSDOM('').window,popup=new JSDOM('',{pretendToBeVisual:true}).window;
+  t.after(()=>{main.close();popup.close();});
+  const mainSamples=[],popupSamples=[],frames=[];
+  main.__nosyGridMovePerf=sample=>mainSamples.push(sample);
+  popup.__nosyGridMovePerf=sample=>popupSamples.push(sample);
+  let mainTime=0,popupTime=1000;
+  t.mock.method(main.performance,'now',()=>mainTime+=5);
+  t.mock.method(popup.performance,'now',()=>popupTime+=10);
+  t.mock.method(popup,'requestAnimationFrame',callback=>frames.push(callback));
+  assert.equal(timeGroupMove(1,null),undefined);
+
+  const trace=timeGroupMove(2,popup);
+  assert.equal(trace.elapsed(),10);
+  trace.visual('pending-target');
+  trace.visual('committed',()=>true);
+  trace.finish();
+  assert.deepEqual([frames.length,mainSamples.length,popupSamples.length],[2,0,0]);
+  frames.shift()();
+  assert.equal(popupSamples.length,0);
+  frames.shift()();
+  assert.equal(popupSamples.length,1);
+  assert.deepEqual([popupSamples[0].rows,popupSamples[0].feedbackFrameMs,popupSamples[0].firstFrameMs],[2,20,30]);
+  assert.equal(mainTime,0);
+
+  const hidden=timeGroupMove(1,main);
+  hidden.visual('committed');
+  hidden.finish();
+  assert.equal(mainSamples[0].firstFrameMs,5);
+  assert.equal(popupSamples.length,1);
 });
 
 test('a synchronous Bases callback during sequence save sees only the committed order',async t=>{
@@ -1950,7 +1982,7 @@ test('a synchronous Bases callback during sequence save sees only the committed 
     if(fails)throw new Error('Save rejected');
     save(key,value);
   };
-  globalThis.__nosyGridPerf=sample=>samples.push(sample);
+  ctx.dom.window.__nosyGridPerf=sample=>samples.push(sample);
   try{
     await ctx.view.grid.move('Note 3.md','Note 1.md',false,0);
     assert.deepEqual(viewPaths(ctx),paths(1,2,3));
@@ -1960,7 +1992,7 @@ test('a synchronous Bases callback during sequence save sees only the committed 
     await ctx.view.grid.move('Note 3.md','Note 1.md',false,0);
     assert.deepEqual(viewPaths(ctx),paths(3,1,2));
     assert.equal(samples.length,2);
-  }finally{delete globalThis.__nosyGridPerf;}
+  }finally{delete ctx.dom.window.__nosyGridPerf;}
 });
 
 test('group availability ignores unrelated metadata and refreshes changed retained support',async t=>{
@@ -1978,7 +2010,7 @@ test('group availability ignores unrelated metadata and refreshes changed retain
   const getFiles=ctx.app.vault.getMarkdownFiles;
   ctx.app.vault.getMarkdownFiles=()=>{scans++;return getFiles();};
   const samples=[];
-  globalThis.__nosyGridPerf=sample=>samples.push(sample);
+  ctx.dom.window.__nosyGridPerf=sample=>samples.push(sample);
   try{
     const original=header();
     outside.fm.unrelated='changed';
@@ -1996,7 +2028,7 @@ test('group availability ignores unrelated metadata and refreshes changed retain
     ctx.records.get('Note 2.md').fm.team='New';
     ctx.view.refreshGroupAvailability([ctx.records.get('Note 2.md').file]);
     assert.ok(groupHeader(ctx,'note.team: New'));
-  }finally{delete globalThis.__nosyGridPerf;}
+  }finally{delete ctx.dom.window.__nosyGridPerf;}
 });
 
 test('a hidden grouping formula can change when a file outside the result changes',t=>{

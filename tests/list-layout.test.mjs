@@ -8,7 +8,7 @@ const candidates=[process.env.OBSIDIAN_TEST_BROWSER,'C:/Program Files (x86)/Micr
 let executablePath;for(const candidate of candidates){try{await access(candidate);executablePath=candidate;break;}catch{}}
 
 test('real browser: vertical lists, fixed rows, expansion persistence and editing', {skip:!executablePath},async()=>{
-  await build({entryPoints:['src/main.ts'],bundle:true,platform:'browser',format:'iife',globalName:'PluginModule',outfile:'test-build/full-plugin-browser.js',alias:{obsidian:path.resolve('tests/obsidian-mock.mjs')}});
+  await build({stdin:{contents:"export {default,ManualOrderView} from './src/main.ts'; export {installGridDOM} from './tests/grid-dom.mjs';",resolveDir:process.cwd()},bundle:true,platform:'browser',format:'iife',globalName:'PluginModule',outfile:'test-build/full-plugin-browser.js',alias:{obsidian:path.resolve('tests/obsidian-mock.mjs')}});
   const browser=await chromium.launch({executablePath,headless:true});
   try {
     const page=await browser.newPage({viewport:{width:1200,height:900}});
@@ -16,9 +16,7 @@ test('real browser: vertical lists, fixed rows, expansion persistence and editin
     await page.setContent(`<style>:root{--font-ui-small:14px;--text-normal:#ddd;--background-primary:#222;--background-secondary:#333;--background-modifier-border:#555;}body{font:14px/20px Arial;background:#222;color:#ddd;}button{font:inherit;} ${css}</style><div id="view" style="height:800px"></div>`);
     await page.addScriptTag({path:path.resolve('test-build/full-plugin-browser.js')});
     await page.evaluate(()=>{
-      HTMLElement.prototype.createEl=function(tag,options={}){const el=document.createElement(tag);if(options.cls)el.className=options.cls;if(options.text)el.textContent=options.text;for(const [k,v] of Object.entries(options.attr??{}))el.setAttribute(k,v);this.append(el);return el;};
-      HTMLElement.prototype.createDiv=function(options){return this.createEl('div',options);};HTMLElement.prototype.createSpan=function(options){return this.createEl('span',options);};
-      HTMLElement.prototype.addClass=function(...classes){this.classList.add(...classes);};HTMLElement.prototype.removeClass=function(...classes){this.classList.remove(...classes);};HTMLElement.prototype.setText=function(text){this.textContent=text;};HTMLElement.prototype.empty=function(){this.replaceChildren();};
+      PluginModule.installGridDOM(window);
       window.options={orderProperty:'priority',orderDirection:'asc'};window.writes=0;window.notices=[];
       window.records=[1,2,3].map(i=>({file:{path:`Note ${i}.md`,name:`Note ${i}.md`,basename:`Note ${i}`,extension:'md'},fm:{priority:i,items:i===1?Array.from({length:8},(_,j)=>`item ${j+1}`):i===2?['[[Note 3]]']:['one item'],other:i===1?Array.from({length:12},(_,j)=>`other ${j+1}`):[],text:i===1?'Source [[Note 3|Third]]':i===2?'destination':''}}));
       window.app={vault:{getMarkdownFiles:()=>records.map(r=>r.file),getFiles:()=>records.map(r=>r.file),getFileByPath:p=>records.find(r=>r.file.path===p)?.file,read:async f=>`---\n${JSON.stringify(records.find(r=>r.file===f).fm)}\n---\nBody`},metadataCache:{getFileCache:f=>({frontmatter:records.find(r=>r.file===f).fm}),fileToLinktext:f=>f.basename,getFirstLinkpathDest:p=>records.find(r=>r.file.basename===p||r.file.path===p)?.file??null},fileManager:{processFrontMatter:async(f,cb)=>{writes++;cb(records.find(r=>r.file===f).fm);}},renderContext:{},workspace:{openLinkText:async()=>{},trigger:()=>{}}};

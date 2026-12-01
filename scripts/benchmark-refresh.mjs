@@ -47,7 +47,7 @@ async function trial({count,profile=false}) {
   view.data={data:entries,groupedData:[{entries,hasKey:()=>false}]};
   const first=entries[0].file.path,last=entries.at(-1).file.path;
   const samples=[];
-  if(profile)globalThis.__nosyGridPerf=sample=>samples.push(sample);
+  if(profile)window.__nosyGridPerf=sample=>samples.push(sample);
   try {
     let start=performance.now();
     view.onDataUpdated();
@@ -85,7 +85,7 @@ async function trial({count,profile=false}) {
     return {open,move,moveDown,noop,reorderRefreshes,reorderWrites,replaced,preserved,
       burstRefreshes:refreshes-beforeBurst,mounted:rows().length,nodes:host.getElementsByTagName('*').length,samples};
   } finally {
-    delete globalThis.__nosyGridPerf;
+    delete window.__nosyGridPerf;
     view.unload();
     host.remove();
   }

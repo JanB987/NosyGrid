@@ -8,11 +8,11 @@ import path from 'node:path';
 
 const output=path.resolve('test-build/memory-grid.mjs');
 const bundle=await build({
-  stdin:{contents:"export {Grid} from './src/grid/grid'; export {InboxSource} from './tests/fixtures/memory-source';",resolveDir:process.cwd()},
+  stdin:{contents:"export {Grid} from './src/grid/grid'; export {gridPerformance} from './src/grid/performance'; export {InboxSource} from './tests/fixtures/memory-source';",resolveDir:process.cwd()},
   outfile:output,bundle:true,metafile:true,format:'esm',platform:'node',external:['yaml'],
   alias:{obsidian:path.resolve('tests/obsidian-mock.mjs')}
 });
-const {Grid,InboxSource}=await import(pathToFileURL(output));
+const {Grid,gridPerformance,InboxSource}=await import(pathToFileURL(output));
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 function page(t){
   const dom=new JSDOM('<main></main>');installGridDOM(dom);
@@ -54,6 +54,46 @@ test('an inbox mounts the production grid without loading the Bases adapter or a
   assert.equal(source.records.get('msg:7').get('subject'),'Approved');
   assert.equal(source.writes,1);
   assert.equal(cell('msg:7','subject').textContent,'Approved');
+});
+
+test('rows are created detached by the owning window and grid timings use its clock',t=>{
+  const main=page(t).defaultView,popup=page(t).defaultView;
+  const rowsCreated=[],mainSamples=[],popupSamples=[];
+  main.__nosyGridPerf=sample=>mainSamples.push(sample);
+  popup.__nosyGridPerf=sample=>popupSamples.push(sample);
+  let time=100;
+  t.mock.method(popup.performance,'now',()=>time+=10);
+  const createEl=popup.createEl;
+  t.mock.method(popup,'createEl',(tag,...args)=>{
+    const element=createEl(tag,...args);
+    if(tag==='tr'&&!args[0]?.parent)rowsCreated.push({element,detached:!element.parentNode,owner:element.ownerDocument});
+    return element;
+  });
+  const {host}=mount(t,popup.document);
+  assert.equal(rowsCreated.length,2);
+  assert.deepEqual(rowsCreated.map(record=>record.element),[...host.querySelectorAll('tr[data-row-path]')]);
+  assert.ok(rowsCreated.every(({element,detached,owner})=>detached&&owner===popup.document&&element instanceof popup.HTMLTableRowElement));
+  assert.equal(mainSamples.length,0);
+  assert.equal(popupSamples.length,1);
+  assert.equal(popupSamples[0].snapshotMs,10);
+  assert.equal(popupSamples[0].totalMs,time-110);
+  assert.equal(gridPerformance(null),undefined);
+});
+
+test('stateful source validation applies to configured rules and retained empty groups',t=>{
+  const checked=[];
+  class ValidatingSource extends InboxSource {
+    validGroupColumn(id){checked.push(id);return this.columns.some(column=>column.id===id);}
+  }
+  const {host,source,state}=mount(t,page(t),new ValidatingSource(),{manualGroups:[{property:'account'}]});
+  assert.ok(checked.includes('account'));
+  assert.equal(state.get('manualKnownGroups').groups.length,2);
+  checked.length=0;
+  source.records.delete('msg:7');source.publish();
+  const headers=[...host.querySelectorAll('.manual-order-group-header')];
+  const empty=headers.find(header=>header.querySelector('.manual-order-group-value')?.textContent==='Studio');
+  assert.equal(empty?.querySelector('.manual-order-group-count')?.textContent,'0');
+  assert.ok(checked.filter(id=>id==='account').length>=2);
 });
 
 test('absent, null, empty text and an empty list survive reads and incremental updates',t=>{

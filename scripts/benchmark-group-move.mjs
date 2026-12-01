@@ -59,8 +59,8 @@ async function trial({count,native,mode='sequence'}){
   globalThis.testApp=app;
   const plugin=new Plugin(),view=new ManualOrderView({app},host,plugin);
   const traces=[],refreshes=[];
-  globalThis.__nosyGridMovePerf=sample=>traces.push(sample);
-  globalThis.__nosyGridPerf=sample=>refreshes.push(sample);
+  window.__nosyGridMovePerf=sample=>traces.push(sample);
+  window.__nosyGridPerf=sample=>refreshes.push(sample);
   let moving=false;
   function publish(){
     const groupedData=native?['A','B','C'].map(label=>({
@@ -101,7 +101,7 @@ async function trial({count,native,mode='sequence'}){
       rebuilds:refreshes.filter(sample=>sample.result==='rebuilt').length,traces};
   }finally{
     clearTimeout(timer);
-    view.unload();host.remove();delete globalThis.__nosyGridMovePerf;delete globalThis.__nosyGridPerf;
+    view.unload();host.remove();delete window.__nosyGridMovePerf;delete window.__nosyGridPerf;
   }
 }
 

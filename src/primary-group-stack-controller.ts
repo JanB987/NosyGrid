@@ -87,8 +87,9 @@ export class PrimaryGroupStacks {
   private over=(event:DragEvent)=>{if(!this.drag)return;event.stopImmediatePropagation();this.point={x:event.clientX,y:event.clientY};const target=this.target(event.clientX,event.clientY);this.show(target);if(target){event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect='move';}else if(event.dataTransfer)event.dataTransfer.dropEffect='none';if(!this.frame)this.frame=this.doc.defaultView?.requestAnimationFrame(this.tick)??0;};
   private drop=(event:DragEvent)=>{const drag=this.drag;if(!drag)return;event.preventDefault();event.stopImmediatePropagation();const target=this.target(event.clientX,event.clientY);this.cancel();if(target&&this.canMove())this.move(drag.id,target.id,target.edge,drag.instance);};
   private move(id:string,target:string,edge:PrimaryStackEdge,instance:string){
+    const view=this.root.ownerDocument.defaultView;if(!view)return;
     const source=this.board.columns.find(column=>column.groups.includes(id));const wrapper=[...this.root.querySelectorAll<HTMLElement>('[data-primary-column]')].find(el=>el.dataset.primaryColumn===source?.id);
-    const width=source?.width??(wrapper?Math.round(wrapper.getBoundingClientRect().width):undefined),newId=`stack-${globalThis.crypto.randomUUID()}`;
+    const width=source?.width??(wrapper?Math.round(wrapper.getBoundingClientRect().width):undefined),newId=`stack-${view.crypto.randomUUID()}`;
     const next=movePrimaryStackGroup(this.board,id,target,edge,{id:newId,width});if(next===this.board)return;
     try{this.commit(next);}catch{return;}[...this.root.querySelectorAll<HTMLElement>('[data-group-key]')].find(el=>el.dataset.groupKey===instance)?.querySelector<HTMLElement>('[data-order-controller="primary"]')?.focus({preventScroll:true});
   }

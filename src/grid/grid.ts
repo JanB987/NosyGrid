@@ -24,7 +24,7 @@ import {boardProperty} from '../validation';
 import {caretRangeAtPoint} from '../caret-position';
 import type {GridSource,GridSnapshot,GridColumn,GridAction,GridSummaries,GroupTarget as SourceGroupTarget,Position} from './contracts';
 import type {GridViewState} from './view-state';
-import {gridPerformance,newGridTiming,type GridTiming} from './performance';
+import {gridPerformance,type GridTiming,type GridTrace} from './performance';
 import {RowViewport} from './row-viewport';
 
 const ROW_DRAG_TYPE='application/x-manual-order-bases-rows';
@@ -87,7 +87,7 @@ export class Grid {
   private movable(id:string,group:number){return (this.valid&&this.canOrder(id))||!!(this.groupTargets[group]?.bindings.length&&this.can('moveGroup',id));}
   private canOrder(id:string){return this.snapshot.scope.kind==='complete'&&(!!this.config.reorder||this.can('sourceOrder',id));}
   private rules(){
-    const valid=this.source.validGroupColumn??((id:string)=>this.columns.has(id)||!!this.source.groupColumns?.().includes(id));
+    const valid=this.source.validGroupColumn?.bind(this.source)??((id:string)=>this.columns.has(id)||!!this.source.groupColumns?.().includes(id));
     return readGroupRules(this.config.get(GROUPS_KEY),valid);
   }
   private get complete(){return this.snapshot.scope.kind==='complete';}
@@ -297,24 +297,21 @@ export class Grid {
     }
     this.refreshQueued=false;
     this.refreshing=true;
-    const report=gridPerformance();
-    const start=report?performance.now():0;
-    const timing=report?newGridTiming():undefined;
-    try {this.refresh(timing);}
+    const trace=gridPerformance(this.root.ownerDocument.defaultView);
+    try {this.refresh(trace);}
     finally{
       this.refreshing=false;
-      if(report&&timing){
-        this.reportTiming(timing,start,report);
-      }
+      if(trace)this.reportTiming(trace);
     }
   }
 
-  private reportTiming(timing:GridTiming,start:number,report:(timing:GridTiming)=>void){
-    timing.totalMs=performance.now()-start;
+  private reportTiming(trace:GridTrace){
+    const timing=trace.sample;
+    timing.totalMs=trace.elapsed();
     timing.rows=this.mountedRows.size;
     timing.logicalRows=this.snapshot?.rows.length??0;
     timing.nodes=this.root.getElementsByTagName('*').length;
-    report(timing);
+    trace.report();
   }
 
   busyChanged(){
@@ -326,10 +323,11 @@ export class Grid {
     if(this.snapshot)this.updateLiveControls();
   }
 
-  private refresh(timing?:GridTiming) {
-    let start=timing?performance.now():0;
+  private refresh(trace?:GridTrace) {
+    const timing=trace?.sample;
+    let start=trace?.elapsed()??0;
     const previous=this.rows,snapshot=this.source.snapshot();
-    if(timing)timing.snapshotMs=performance.now()-start;
+    if(trace)trace.sample.snapshotMs=trace.elapsed()-start;
     if(!snapshot)return;
     if(this.snapshot&&snapshot.datasetId===this.dataset&&snapshot.revision<this.snapshot.revision)return;
     if(this.dataset!==undefined&&this.dataset!==snapshot.datasetId)throw new Error('Mount a new grid for a different dataset.');
@@ -342,13 +340,13 @@ export class Grid {
     this.boardOrder.cancel();
     this.primaryStacks.cancel();
     this.cancelRowDrag();
-    start=timing?performance.now():0;
+    start=trace?.elapsed()??0;
     const layout=this.renderedLayout===undefined?undefined:this.layoutStamp();
-    if(timing)timing.layoutMs=performance.now()-start;
-    start=timing?performance.now():0;
+    if(trace)trace.sample.layoutMs=trace.elapsed()-start;
+    start=trace?.elapsed()??0;
     if(layout!==undefined&&layout===this.renderedLayout){
       const changed=this.patchCells(timing);
-      if(timing){timing.result=changed?'patched':'unchanged';timing.patchMs=performance.now()-start;}
+      if(trace){trace.sample.result=changed?'patched':'unchanged';trace.sample.patchMs=trace.elapsed()-start;}
       return;
     }
     this.valid=!this.source.orderError&&snapshot.rows.every(row=>row.orderable!==false);
@@ -529,7 +527,7 @@ export class Grid {
     const retained=retainGroups(liveGroups,saved,signature,findGroup,group=>{
       if(group.unknownNative||!group.bindings.length)return;
       return groupWidthKey(group);
-    },row=>row.path,this.source.validGroupColumn);
+    },row=>row.path,this.source.validGroupColumn?.bind(this.source));
     let migrationSaved=true;
     if(this.complete&&retained.migratedKeys.size) {
       let changed=false;
@@ -662,7 +660,7 @@ export class Grid {
         this.layoutRowIds=[...this.rows.keys()];
         this.renderedLayout=this.layoutStamp();
       }
-      if(timing){timing.result='patched';timing.patchMs=performance.now()-start;}
+      if(trace){trace.sample.result='patched';trace.sample.patchMs=trace.elapsed()-start;}
       return;
     }
     const {activeRow,activeGroup,focusedGroup,anchor,top,left}=rebuild;
@@ -699,12 +697,12 @@ export class Grid {
     }
     this.rowDragScroll.restore();
     this.updateLiveControls();
-    if(timing){timing.result='rebuilt';timing.rebuildMs=performance.now()-start;}
-    start=timing?performance.now():0;
+    if(trace){trace.sample.result='rebuilt';trace.sample.rebuildMs=trace.elapsed()-start;}
+    start=trace?.elapsed()??0;
     this.layoutRowIds=[...this.rows.keys()];
     this.renderedLayout=migrationSaved?this.layoutStamp():undefined;
     this.renderedGroups=migrationSaved?this.groupShape(retained.groups):undefined;
-    if(timing)timing.layoutMs+=performance.now()-start;
+    if(trace)trace.sample.layoutMs+=trace.elapsed()-start;
   }
 
   private prepareRebuild(columns:string[],groups:number){
@@ -1106,11 +1104,11 @@ export class Grid {
 
   private scrollViewport(){
     if(this.disposed||!this.viewport.enabled)return;
-    const report=gridPerformance(),start=report?performance.now():0,timing=report?newGridTiming():undefined;
-    if(!this.applyViewport(timing))return;
+    const trace=gridPerformance(this.root.ownerDocument.defaultView);
+    if(!this.applyViewport(trace?.sample))return;
     this.refreshSelection();
     this.rowLayout.measure();
-    if(timing&&report){timing.result='viewport';timing.patchMs=performance.now()-start;this.reportTiming(timing,start,report);}
+    if(trace){trace.sample.result='viewport';trace.sample.patchMs=trace.elapsed();this.reportTiming(trace);}
   }
 
   private hint(){
@@ -1271,8 +1269,8 @@ export class Grid {
   }
   private renderRow(body: HTMLElement, row: Row, group:number, columns:string[]) {
     // Build the row detached in its own document so mounting does not disturb focus or scroll.
-    // eslint-disable-next-line obsidianmd/prefer-create-el
-    const tr=body.ownerDocument.createElement('tr');
+    const doc=body.ownerDocument;
+    const tr=doc.defaultView?.createEl('tr')??doc.adoptNode(createEl('tr'));
     if(row.path===this.highlightedRow)tr.classList.add('manual-order-highlighted-row');
     this.rowLayout.row(tr,row.path);
     if(this.pendingRows?.has(row.path)){tr.classList.add('manual-order-move-pending');tr.setAttribute('aria-busy','true');}

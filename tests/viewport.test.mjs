@@ -54,10 +54,10 @@ test('real browser: viewport rendering and interactions over complete Bases resu
       el.dispatchEvent(new ClipboardEvent(type,{bubbles:true,cancelable:true,clipboardData}));
       return clipboardData.getData('text/plain');
     };
-    globalThis.openGrid=(count,layout='flat',columns=['file.name'])=>{
+    globalThis.openGrid=(count,layout='flat',columns=['file.name'],host=document.querySelector('#viewport-host'))=>{
       window.view?.unload();
       globalThis.events=[];
-      globalThis.__nosyGridPerf=sample=>events.push(sample);
+      window.__nosyGridPerf=sample=>events.push(sample);
       globalThis.writes=0;
       globalThis.saves=0;
       globalThis.columns=columns;
@@ -81,7 +81,7 @@ test('real browser: viewport rendering and interactions over complete Bases resu
       };
       globalThis.testApp=app;
       globalThis.plugin=new ViewportTest.default();
-      globalThis.view=new ViewportTest.ManualOrderView({app},document.querySelector('#viewport-host'),plugin);
+      globalThis.view=new ViewportTest.ManualOrderView({app},host,plugin);
       view.config={get:key=>options[key],set:(key,value)=>{saves++;if(value===null)delete options[key];else options[key]=structuredClone(value);},
         getOrder:()=>columns,getDisplayName:id=>id};
       globalThis.entries=[...records.values()].map(({file,fm})=>({file,getValue:id=>id.startsWith('note.')?{
@@ -327,23 +327,79 @@ test('real browser: viewport rendering and interactions over complete Bases resu
       const frame=document.createElement('iframe');frame.style.cssText='width:900px;height:600px';document.body.append(frame);
       const other=frame.contentDocument,win=frame.contentWindow;
       ViewportTest.installGridDOM(win);
+      const popupEvents=[];
+      win.__nosyGridPerf=sample=>popupEvents.push(sample);
       for(const style of document.querySelectorAll('style'))other.head.append(style.cloneNode(true));
       const move=doc=>{doc.body.append(host);host.viewportTestMigrate(doc.defaultView);grid.viewportTestMigrate(doc.defaultView);};
       const style='--nosygrid-active-note-text-size';
       document.body.style.setProperty(style,'150%');
       try{
         move(other);await frames();
+        const focus=other.body.createEl('button',{text:'Keep focus'});focus.focus();
         const hidden=grid.scrollTop===0&&!grid.querySelector('.manual-order-highlighted-row');
         grid.scrollTop=48*1398;await frames();
         const target=grid.querySelector('.manual-order-highlighted-row'),size=win.getComputedStyle(target.querySelector('a')).fontSize;
         return {hidden,path:target.dataset.rowPath,size,mounted:grid.querySelectorAll('tr[data-row-path]').length,
-          sameTable:table===grid.querySelector('table'),writes,rebuilds:events.filter(event=>event.result==='rebuilt').length};
+          sameTable:table===grid.querySelector('table'),writes,focusKept:other.activeElement===focus,
+          owner:target instanceof win.HTMLTableRowElement,mainSamples:events.length,
+          popupScrollOnly:popupEvents.length>0&&popupEvents.every(event=>event.result==='viewport')};
       }finally{
         document.body.style.removeProperty(style);move(document);frame.remove();
       }
     });
     assert.ok(result.mounted>0&&result.mounted<=25,JSON.stringify(result));
-    assert.deepEqual({...result,mounted:undefined},{hidden:true,path:'Note 01400.md',size:'21px',mounted:undefined,sameTable:true,writes:0,rebuilds:0});
+    assert.deepEqual({...result,mounted:undefined},{hidden:true,path:'Note 01400.md',size:'21px',mounted:undefined,sameTable:true,writes:0,
+      focusKept:true,owner:true,mainSamples:0,popupScrollOnly:true});
+  });
+
+  await t.test('primary groups drag and split with owning-window stack IDs at 2,665 results',async()=>{
+    const outcomes=await page.evaluate(async()=>{
+      const frame=document.body.appendChild(document.createElement('iframe'));
+      frame.style.cssText='width:900px;height:600px';
+      const other=frame.contentDocument;
+      ViewportTest.installGridDOM(frame.contentWindow);
+      for(const style of document.querySelectorAll('style'))other.head.append(style.cloneNode(true));
+      const popupHost=other.body.createEl('main',{attr:{id:'viewport-host'}});
+      const mainHost=document.querySelector('#viewport-host');
+      const stackId='00000000-0000-4000-8000-000000000001';
+      const outcomes=[];
+      try{
+        for(const host of [mainHost,popupHost]){
+          const doc=host.ownerDocument,win=doc.defaultView;
+          let uuidCalls=0;
+          const uuid=Object.getOwnPropertyDescriptor(win.crypto,'randomUUID');
+          Object.defineProperty(win.crypto,'randomUUID',{configurable:true,value:()=>{uuidCalls++;return stackId;}});
+          try{
+            openGrid(2665,'board',['file.name'],host);await frames();
+            const groups=()=>[...host.querySelectorAll('[data-primary-group]')];
+            const [a,b]=groups();
+            const grip=group=>group.querySelector('[data-order-controller="primary"]');
+            const label=group=>group.querySelector('.manual-order-group-value').textContent;
+            const groupB=()=>groups().find(group=>label(group)==='B');
+            const bounds=a.getBoundingClientRect(),dataTransfer=new win.DataTransfer();
+            grip(b).dispatchEvent(new win.DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer}));
+            const target={bubbles:true,cancelable:true,dataTransfer,clientX:bounds.left+bounds.width/2,clientY:bounds.top+2};
+            a.dispatchEvent(new win.DragEvent('dragover',target));
+            const indicator=a.classList.contains('primary-stack-above');
+            a.dispatchEvent(new win.DragEvent('drop',target));
+            const stacked=groupB()?.parentElement.querySelectorAll('[data-primary-group]').length;
+            const focused=doc.activeElement===grip(groupB());
+            grip(groupB()).dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowLeft',altKey:true,bubbles:true,cancelable:true}));
+            await frames();
+            outcomes.push({indicator,stacked,focused,uuidCalls,id:groupB()?.parentElement.dataset.primaryColumn,
+              rows:host.querySelectorAll('tr[data-row-path]').length,logical:view.grid.displayedRowPaths().length,writes});
+          }finally{
+            if(uuid)Object.defineProperty(win.crypto,'randomUUID',uuid);else delete win.crypto.randomUUID;
+          }
+        }
+      }finally{view.unload();frame.remove();}
+      return outcomes;
+    });
+    for(const outcome of outcomes){
+      assert.ok(outcome.rows>0&&outcome.rows<=60,JSON.stringify(outcome));
+      assert.deepEqual({...outcome,rows:undefined},{indicator:true,stacked:2,focused:true,uuidCalls:2,
+        id:'stack-00000000-0000-4000-8000-000000000001',rows:undefined,logical:2665,writes:0});
+    }
   });
 
   await t.test('live active note styles compose with selection and keep displayed heights indexed',async()=>{
